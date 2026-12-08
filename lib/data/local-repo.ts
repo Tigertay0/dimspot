@@ -118,6 +118,8 @@ function getStore(): Store {
   if (!globalStore.__outageStore) {
     globalStore.__outageStore = seed();
   }
+  // A store kept across a dev reload may predate this map.
+  globalStore.__outageStore.reporters ??= new Map();
   return globalStore.__outageStore;
 }
 
