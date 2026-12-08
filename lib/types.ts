@@ -41,7 +41,6 @@ export interface Outage {
   state: string | null;
   zipCode: string | null;
   description: string | null;
-  reportedBy: string | null;
   reportedAt: string;
   resolvedAt: string | null;
   estimatedRestoration: string | null;
@@ -68,7 +67,6 @@ export interface Outage {
 export interface OutageComment {
   id: string;
   outageId: string;
-  userId: string | null;
   authorLabel: string;
   comment: string;
   commentType: CommentType;

@@ -52,7 +52,10 @@ describe("PostgresRepository ownership", () => {
     const outage = await reportAs(a.id);
 
     const comment = await repo.addComment(outage.id, b.id, "Still out on my street", "update");
-    expect(comment).toMatchObject({ userId: b.id, authorLabel: "You", commentType: "update" });
+    expect(comment).toMatchObject({ authorLabel: "You", commentType: "update" });
+    // Author ids stay server-side: the public objects must not carry them.
+    expect(comment).not.toHaveProperty("userId");
+    expect(outage).not.toHaveProperty("reportedBy");
 
     const seenByA = await repo.getOutage(outage.id, a.id);
     const seenByB = await repo.getOutage(outage.id, b.id);

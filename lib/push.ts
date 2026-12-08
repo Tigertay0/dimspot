@@ -1,6 +1,7 @@
 import "server-only";
 import webpush from "web-push";
 import { ALERT_THRESHOLD, MILES_TO_METERS, SERVICE_META, SEVERITY_META } from "./constants";
+import { getRepository } from "./data";
 import { isDatabaseConfigured, query } from "./db";
 import { haversineMeters } from "./geo";
 import type { NotificationSettings, Outage, Severity } from "./types";
@@ -94,11 +95,11 @@ function meetsThreshold(severity: Severity, threshold: Severity): boolean {
   return SEVERITY_META[severity].rank >= SEVERITY_META[threshold].rank;
 }
 
-function memoryTargets(outage: Outage): Target[] {
+function memoryTargets(outage: Outage, reporter: string | null): Target[] {
   return [...memory().values()]
     .filter((sub) => {
       if (!sub.settings.enabled || !sub.center) return false;
-      if (sub.identity === outage.reportedBy) return false;
+      if (sub.identity === reporter) return false;
       if (!meetsThreshold(outage.severity, sub.settings.severityThreshold)) {
         return false;
       }
@@ -168,11 +169,13 @@ export async function removeSubscription(endpoint: string): Promise<void> {
 }
 
 async function targetsFor(outage: Outage): Promise<Target[]> {
-  if (!isDatabaseConfigured()) return memoryTargets(outage);
+  // Looked up here: the public Outage object does not carry the reporter's id.
+  const reporter = await getRepository().reporterOf(outage.id);
+  if (!isDatabaseConfigured()) return memoryTargets(outage, reporter);
 
   return query<Target>(
     "SELECT endpoint, keys, settings, timezone FROM push_targets($1, $2, $3, $4)",
-    [outage.latitude, outage.longitude, outage.severity, outage.reportedBy],
+    [outage.latitude, outage.longitude, outage.severity, reporter],
   );
 }
 
