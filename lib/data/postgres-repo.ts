@@ -94,7 +94,6 @@ function toOutage(row: SearchRow): Outage {
     state: row.state,
     zipCode: row.zip_code,
     description: row.description,
-    reportedBy: row.reported_by,
     reportedAt: iso(row.reported_at)!,
     resolvedAt: iso(row.resolved_at),
     estimatedRestoration: iso(row.estimated_restoration),
@@ -112,7 +111,6 @@ function toComment(row: CommentRow, identity: string | null): OutageComment {
   return {
     id: row.id,
     outageId: row.outage_id,
-    userId: row.user_id,
     authorLabel: identity !== null && row.user_id === identity ? "You" : "Neighbor",
     comment: row.comment,
     commentType: row.comment_type,
@@ -290,6 +288,16 @@ export class PostgresRepository implements Repository {
       customersAffected: row.customers_affected,
       customersServed: row.customers_served,
     });
+  }
+
+  async reporterOf(id: string): Promise<string | null> {
+    if (!isUuid(id)) return null;
+
+    const [row] = await query<{ reported_by: string | null }>(
+      "SELECT reported_by FROM outages WHERE id = $1",
+      [id],
+    );
+    return row?.reported_by ?? null;
   }
 
   async getOutage(id: string, identity: string | null): Promise<OutageDetail | null> {

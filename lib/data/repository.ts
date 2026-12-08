@@ -35,6 +35,12 @@ export interface Repository {
 
   getOutage(id: string, identity: string | null): Promise<OutageDetail | null>;
 
+  /**
+   * Who filed the outage, or null for an official one. Server-side only: the
+   * reporter's id is deliberately not part of the public Outage object.
+   */
+  reporterOf(id: string): Promise<string | null>;
+
   /** The outage as an area to draw on the map; null if there is no such outage. */
   getOutageArea(id: string): Promise<OutageArea | null>;
 

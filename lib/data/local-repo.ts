@@ -32,6 +32,8 @@ interface Store {
   comments: Map<string, OutageComment[]>;
   /** outageId -> set of identities that confirmed it. */
   confirmations: Map<string, Set<string>>;
+  /** outageId -> identity that filed it. Kept apart from the public Outage. */
+  reporters: Map<string, string>;
   preferences: Map<string, UserPreferences>;
 }
 
@@ -56,6 +58,7 @@ function seed(): Store {
     outages: new Map(),
     comments: new Map(),
     confirmations: new Map(),
+    reporters: new Map(),
     preferences: new Map(),
   };
 
@@ -77,7 +80,6 @@ function seed(): Store {
       state: row.state,
       zipCode: null,
       description: row.description,
-      reportedBy: null,
       reportedAt: hoursAgo(row.agoHours),
       resolvedAt: resolved ? hoursAgo(row.resolvedAgoHours!) : null,
       estimatedRestoration: row.etaHours ? hoursAhead(row.etaHours) : null,
@@ -101,7 +103,6 @@ function seed(): Store {
     const comments = commentsForSeedIndex(index).map((text, i) => ({
       id: `${id}-c${i}`,
       outageId: id,
-      userId: `seed-user-${index}-${i}`,
       authorLabel: "Neighbor",
       comment: text,
       commentType: "update" as const,
@@ -226,6 +227,10 @@ export class LocalRepository implements Repository {
     });
   }
 
+  async reporterOf(id: string): Promise<string | null> {
+    return getStore().reporters.get(id) ?? null;
+  }
+
   async getOutage(
     id: string,
     identity: string | null,
@@ -286,7 +291,6 @@ export class LocalRepository implements Repository {
       state: input.state ?? null,
       zipCode: input.zipCode ?? null,
       description: input.description ?? null,
-      reportedBy: identity,
       reportedAt: new Date().toISOString(),
       resolvedAt: null,
       estimatedRestoration: input.estimatedRestoration ?? null,
@@ -301,6 +305,7 @@ export class LocalRepository implements Repository {
     };
 
     store.outages.set(id, outage);
+    store.reporters.set(id, identity);
     store.confirmations.set(id, new Set([identity]));
     return outage;
   }
@@ -352,7 +357,6 @@ export class LocalRepository implements Repository {
     const entry: OutageComment = {
       id: randomUUID(),
       outageId,
-      userId: identity,
       authorLabel: "You",
       comment,
       commentType,

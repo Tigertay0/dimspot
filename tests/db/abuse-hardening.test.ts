@@ -260,7 +260,7 @@ describe("housekeeping", () => {
       [idle.id, active.id],
     ]);
     expect(left.map((row) => row.id)).toEqual([active.id]);
-    expect((await repo.getOutage(outage.id, null))?.reportedBy).toBe(active.id);
+    expect(await repo.reporterOf(outage.id)).toBe(active.id);
   });
 });
 
