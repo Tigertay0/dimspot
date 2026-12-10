@@ -490,6 +490,10 @@ export function OutageMap({
                 key={`cluster-${cluster.cluster_id}`}
                 longitude={longitude}
                 latitude={latitude}
+                onClick={(event) => {
+                  // Otherwise the map treats it as a background click.
+                  event.originalEvent.stopPropagation();
+                }}
               >
                 <ClusterMarker
                   count={cluster.point_count}
