@@ -108,6 +108,8 @@ export function SearchBar({
   const [resolving, setResolving] = useState(false);
   /** The text a submitted search found nothing for. */
   const [noMatch, setNoMatch] = useState<string | null>(null);
+  /** The submitted search itself failed (rate limit, upstream down) — distinct from a genuine empty result. */
+  const [submitFailed, setSubmitFailed] = useState(false);
   const [recents, setRecents] = useState<GeocodeResult[]>([]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -174,6 +176,7 @@ export function SearchBar({
       onPick(result);
       setValue(splitLabel(result.label).title);
       setNoMatch(null);
+      setSubmitFailed(false);
       close();
 
       setRecents((current) => {
@@ -208,13 +211,16 @@ export function SearchBar({
     }
 
     setResolving(true);
+    setSubmitFailed(false);
     try {
+      // A failed suggest call still leaves the full-address search as a
+      // decisive answer, so only that one's failure counts as an error.
       const suggested = await geocode(suggestParams(text)).catch(() => []);
       const found = suggested[0] ?? (await geocode(new URLSearchParams({ q: text })))[0];
       if (found) choose(found);
       else setNoMatch(text);
     } catch {
-      setNoMatch(text);
+      setSubmitFailed(true);
     } finally {
       setResolving(false);
     }
@@ -302,6 +308,7 @@ export function SearchBar({
             setValue(event.target.value);
             setActive(-1);
             setNoMatch(null);
+            setSubmitFailed(false);
             setOpen(true);
           }}
           onFocus={(event) => {
@@ -348,6 +355,7 @@ export function SearchBar({
               setValue("");
               setDebounced("");
               setNoMatch(null);
+              setSubmitFailed(false);
               setActive(-1);
               onClear?.();
               inputRef.current?.focus();
@@ -407,7 +415,7 @@ export function SearchBar({
                   <Loader2 className="size-3.5 animate-spin" />
                   Searching…
                 </>
-              ) : isError ? (
+              ) : isError || submitFailed ? (
                 "Search is unavailable right now. Try again shortly."
               ) : stale ? (
                 `No places matched “${value.trim()}”.`
