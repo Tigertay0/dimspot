@@ -126,7 +126,7 @@ export function ProviderPicker({
         </div>
       ) : (
         <p className="py-1 text-sm text-muted-foreground">
-          No provider matches “{query.trim()}”. You can carry on without one.
+          No provider matches "{query.trim()}". You can carry on without one.
         </p>
       )}
 
