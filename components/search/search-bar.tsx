@@ -418,7 +418,7 @@ export function SearchBar({
               ) : isError || submitFailed ? (
                 "Search is unavailable right now. Try again shortly."
               ) : stale ? (
-                `No places matched “${value.trim()}”.`
+                `No places matched "${value.trim()}".`
               ) : (
                 "No suggestions. Press Enter to search the full address."
               )}

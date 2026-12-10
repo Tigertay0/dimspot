@@ -20,7 +20,7 @@ export function ActFindOut() {
             },
             {
               title: "See what's out around you",
-              body: "Utility outages and neighbours' reports sit on one map, with how many people are affected and for how long. If a neighbour reported it, tap “I’m affected too” to add yourself.",
+              body: "Utility outages and neighbours' reports sit on one map, with how many people are affected and for how long. If a neighbour reported it, tap \"I'm affected too\" to add yourself.",
               media: <Phone clip="confirm" />,
             },
             {

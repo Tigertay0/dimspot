@@ -7,8 +7,8 @@ import { cn } from "@/lib/utils";
 import { type Clip, MinimalPhone } from "./phone";
 
 const STEPS: { clip: Clip; short: string; title: string; body: string }[] = [
-  { clip: "report", short: "Report", title: "Report what’s down", body: "Tap the service that dropped and place a pin. It takes about ten seconds." },
-  { clip: "confirm", short: "Confirm", title: "Confirm what others report", body: "One tap tells your neighbours it isn’t just them, so the map stays honest." },
+  { clip: "report", short: "Report", title: "Report what's down", body: "Tap the service that dropped and place a pin. It takes about ten seconds." },
+  { clip: "confirm", short: "Confirm", title: "Confirm what others report", body: "One tap tells your neighbours it isn't just them, so the map stays honest." },
   { clip: "alerts", short: "Alerts", title: "Get an alert for your places", body: "Save home and work, and Dimspot tells you when something nearby goes down." },
 ];
 const CLIPS = STEPS.map((s) => s.clip);
