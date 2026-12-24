@@ -25,7 +25,7 @@ export function MinimalNav() {
     <header
       className={cn(
         "sticky top-0 z-40 border-b transition-[background-color,border-color] duration-200 ease-[var(--m-ease)]",
-        scrolled ? "border-[var(--m-line)] bg-[var(--m-bg)]/85 backdrop-blur-md" : "border-transparent bg-[var(--m-bg)]",
+        scrolled ? "border-[var(--m-line)] bg-[var(--m-bg)]/95 backdrop-blur-md" : "border-transparent bg-[var(--m-bg)]",
       )}
     >
       <nav aria-label="Main" className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-6">

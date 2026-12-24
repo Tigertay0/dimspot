@@ -14,8 +14,7 @@ const MAX_TILT_DEG = 4;
 
 /**
  * Calm pointer tilt on the hero phone (transitions-dev "Card hover tilt" at 4 degrees): the pointer is
- * tracked on the flat hero wrapper, the rotation goes on a wrapper around the phone (never the video), and
- * it is off for touch-only pointers and reduced motion.
+ * tracked on the flat hero wrapper, the rotation goes on a wrapper around the phone, and it is off for touch-only pointers and reduced motion.
  */
 function usePhoneTilt() {
   const area = useRef<HTMLElement>(null);
@@ -102,7 +101,7 @@ export function Hero() {
       <div className="relative flex justify-center [perspective:1000px] md:self-end">
         <div style={rise(120)} className="m-rise-lg relative w-full max-md:max-h-[420px] max-md:overflow-clip md:translate-y-[8%]">
           <div ref={card} className="m-tilt">
-            <MinimalPhone clip="confirm" className="max-w-[min(360px,calc((100svh-96px)*0.462))]" />
+            <MinimalPhone screen="map" className="max-w-[min(360px,calc((100svh-96px)*0.462))]" />
           </div>
         </div>
       </div>

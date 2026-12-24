@@ -21,6 +21,7 @@
   --m-maint: #2563eb;
   --m-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --m-shadow: 0 1px 2px rgb(23 23 23 / 0.04), 0 8px 24px rgb(23 23 23 / 0.04);
+  --m-shadow-phone: 0 1px 2px rgb(23 23 23 / 0.06), 0 12px 40px rgb(23 23 23 / 0.1);
   --m-shadow-btn: 0 1px 2px rgb(23 23 23 / 0.06);
 
   background: var(--m-bg);
@@ -72,42 +73,43 @@
 /* transitions-dev 18 "Texts reveal": staggered blurred rise for a heading and its line. */
 .t-stagger-line {
   display: block;
-  opacity: 0;
-  transform: translateY(var(--stagger-distance));
-  filter: blur(var(--stagger-blur));
   transition:
     opacity   var(--stagger-dur) var(--stagger-ease),
     transform var(--stagger-dur) var(--stagger-ease),
     filter    var(--stagger-dur) var(--stagger-ease);
-  will-change: transform, opacity, filter;
+}
+/* Every reveal on the page starts from .is-armed, which only a running script
+   sets (use-shown.ts). Without one, everything is simply there. Going into the
+   starting position is instant; only leaving it is animated. */
+.t-stagger.is-armed .t-stagger-line {
+  opacity: 0;
+  transform: translateY(var(--stagger-distance));
+  filter: blur(var(--stagger-blur));
+  transition: none;
 }
 .t-stagger-line--2 { transition-delay: var(--stagger-stagger); }
-.t-stagger.is-shown .t-stagger-line {
-  opacity: 1;
-  transform: translateY(0);
-  filter: blur(0);
-}
 @media (prefers-reduced-motion: reduce) {
-  .t-stagger-line { transition: none !important; opacity: 1; transform: none; filter: none; }
-}
-/* Without scripting the reveal never arms, so show the text. */
-@media (scripting: none) {
-  .t-stagger-line { opacity: 1; transform: none; filter: none; }
+  .t-stagger .t-stagger-line { transition: none; opacity: 1; transform: none; filter: none; }
 }
 
 /* Heading device 2 (How it works): a left-to-right clip wipe. */
-.m-wipe { clip-path: inset(0 100% 0 0); transition: clip-path 700ms var(--m-ease); }
+.m-wipe { transition: clip-path 700ms var(--m-ease); }
+.m-wipe.is-armed { clip-path: inset(0 100% 0 0); transition: none; }
 .m-wipe.is-shown { clip-path: inset(0 0 0 0); }
-@media (prefers-reduced-motion: reduce), (scripting: none) {
-  .m-wipe { clip-path: none; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .m-wipe.m-wipe { clip-path: none; transition: none; }
 }
 
 /* Heading device 3 (close): the underline under "now" draws once. */
-.m-draw { background: linear-gradient(currentColor, currentColor) 0 100% / 0% 2px no-repeat; transition: background-size 600ms var(--m-ease) 200ms; padding-bottom: 2px; }
-.m-draw.is-shown { background-size: 100% 2px; }
-@media (prefers-reduced-motion: reduce), (scripting: none) {
-  .m-draw { background-size: 100% 2px; transition: none; }
+.m-draw { background: linear-gradient(currentColor, currentColor) 0 100% / 100% 2px no-repeat; transition: background-size 600ms var(--m-ease) 200ms; padding-bottom: 2px; }
+.m-draw.is-armed { background-size: 0% 2px; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .m-draw.m-draw { background-size: 100% 2px; transition: none; }
 }
+
+/* Day bars grow in from the left. */
+.m-bar { transition: transform 400ms var(--m-ease) calc(var(--i) * 12ms), opacity 150ms; }
+.m-days.is-armed .m-bar { transform: scaleY(0); transition: none; }
 
 /* Hero headline words (Blur Out Up, CSS) and the phone's rise. */
 @keyframes m-word {
@@ -126,13 +128,37 @@
 @keyframes m-fade { from { opacity: 0; } to { opacity: 1; } }
 .m-grid { animation: m-fade 700ms var(--m-ease) 400ms both; }
 
-/* Dark band: wipe from the top, then the dots and the amber ring. */
-.m-band { clip-path: inset(0 0 100% 0); transition: clip-path 700ms var(--m-ease); }
-.m-band.is-shown { clip-path: inset(0 0 0 0); }
-.m-band-dot { opacity: 0; transform: scale(0.4); transform-box: fill-box; transform-origin: center; transition: opacity 400ms var(--m-ease), transform 400ms var(--m-ease); }
-.m-band.is-shown .m-band-dot { opacity: 0.7; transform: none; }
-.m-band-ring { opacity: 0; transform: scale(0.4); transform-box: fill-box; transform-origin: center; transition: opacity 700ms var(--m-ease) 300ms, transform 700ms var(--m-ease) 300ms; }
-.m-band.is-shown .m-band-ring { opacity: 0.45; transform: none; }
+/* The phone drawn in code (phone.tsx): 1em is 16px of a 390px wide phone. */
+.m-screen { container-type: inline-size; color: #1a1a1a; }
+.m-screen > * { font-size: calc(100cqw / 24.375); line-height: 1.4; }
+@keyframes m-pop {
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: none; }
+}
+.m-pop { animation: m-pop 420ms cubic-bezier(0.34, 1.4, 0.64, 1) both; transform-origin: 0 0; }
+.m-zone { transform: translate(-50%, -50%); animation: m-zone 900ms var(--m-ease) 700ms both; }
+@keyframes m-zone {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.3); }
+}
+
+/* The street scene (router-band.tsx). As sent: the finished picture in an
+   ordinary section. `is-live` is only ever added by the script that plays it. */
+.m-lights { opacity: 0; }
+.m-report { transform-box: fill-box; }
+.m-street.is-live { height: 340vh; height: 340svh; }
+.m-street.is-live .m-street-stage { position: sticky; top: 0; height: 100vh; height: 100svh; }
+.m-street.is-live .m-street-steps { display: grid; }
+.m-street.is-live .m-street-steps > * { grid-area: 1 / 1; will-change: transform, opacity; }
+@media (max-width: 767px) {
+  .m-street.is-live { height: 280vh; height: 280svh; }
+}
+
+/* Page progress, driven by the scroll itself. */
+.m-progress { display: none; }
+@supports (animation-timeline: scroll()) {
+  .m-progress { display: block; animation: m-progress linear both; animation-timeline: scroll(root); }
+  @keyframes m-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+}
 
 /* Day card: transitions-dev "Text states swap" on the incoming text. */
 @keyframes m-swap-in {
@@ -141,20 +167,11 @@
 }
 .m-swap { animation: m-swap-in 150ms var(--m-ease) both; }
 
-/* Reduced motion and no scripting: everything at rest. Motion writes inline initial styles for the bars,
-   so those need !important. */
+/* Reduced motion: everything at rest. */
 @media (prefers-reduced-motion: reduce) {
-  .m-word, .m-rise-lg, .m-grid, .m-swap { animation: none; }
+  .m-word, .m-rise-lg, .m-grid, .m-swap, .m-pop, .m-zone { animation: none; }
   .m-tilt { transform: none; }
-  .m-band { clip-path: none; transition: none; }
-  .m-band-dot { opacity: 0.7; transform: none; transition: none; }
-  .m-band-ring { opacity: 0.45; transform: none; transition: none; }
-}
-@media (scripting: none) {
-  .m-band { clip-path: none; }
-  .m-band-dot { opacity: 0.7; transform: none; }
-  .m-band-ring { opacity: 0.45; transform: none; }
-  .m-bar { transform: none !important; }
+  .m-bar.m-bar { transform: none; transition: none; }
 }
 
 /* Hero copy entrance (CSS, so the CTAs are visible before hydration). */
