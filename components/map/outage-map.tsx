@@ -21,6 +21,7 @@ import Map, {
 } from "react-map-gl/maplibre";
 import "./maplibre-worker";
 import { DEFAULT_VIEW, HOME_BOUNDS, MARKER_ZOOM, PRECISE_ZOOM } from "@/lib/constants";
+import { triggersToFollow, type LocateState } from "@/lib/map/locate";
 import { useNow } from "@/lib/hooks/use-now";
 import type { Advisory, BoundingBox, Outage, OutageArea } from "@/lib/types";
 import { AreaLayer, ESTIMATE_MIN_PX, areaBounds, zoomToShow } from "./area-layer";
@@ -58,6 +59,8 @@ function chromePadding(map: Pick<MapRef, "getContainer"> | null | undefined) {
   };
 }
 
+const NO_PADDING = { top: 0, right: 0, bottom: 0, left: 0 };
+
 /** "1.2k" for customers out, or the confirmation count on a report; else nothing. */
 function markerLabel(outage: Outage): string | null {
   const customers = outage.customersAffected;
@@ -88,7 +91,11 @@ interface OutageMapProps {
   onSelectAdvisory: (advisory: Advisory) => void;
   selectedId: string | null;
   onSelect: (outage: Outage) => void;
-  onBoundsChange: (bounds: BoundingBox, zoom: number) => void;
+  onBoundsChange: (
+    bounds: BoundingBox,
+    zoom: number,
+    center: { latitude: number; longitude: number },
+  ) => void;
   /** Imperative fly-to target: search results, "use my location", deep links. */
   flyTo: MapView | null;
   /** Report mode: the crosshair in the centre picks the location. */
@@ -104,6 +111,10 @@ interface OutageMapProps {
   onLocated?: () => void;
   /** The map has loaded and its controls answer. */
   onReady?: () => void;
+  /** This browser cannot draw the map at all (no WebGL). */
+  onUnavailable?: () => void;
+  /** The person moved the map themselves, rather than a control or a fly-to. */
+  onUserMove?: () => void;
   /** The place a search landed on, when it is a street or an address. */
   searchPin?: { latitude: number; longitude: number } | null;
   /** The selected outage as an area: its reported outline, or an estimate. */
@@ -126,11 +137,14 @@ export function OutageMap({
   onLocateError,
   onLocated,
   onReady,
+  onUnavailable,
+  onUserMove,
   searchPin,
   selectedArea,
 }: OutageMapProps) {
   const mapRef = useRef<MapRef | null>(null);
   const geolocateRef = useRef<GeolocateControlInstance | null>(null);
+  const locateState = useRef<LocateState>({ following: false, errored: false });
 
   useImperativeHandle(
     controls,
@@ -141,7 +155,8 @@ export function OutageMap({
         map.easeTo({ zoom: map.getZoom() + delta, duration: 250 });
       },
       locate: () => {
-        geolocateRef.current?.trigger();
+        const presses = triggersToFollow(locateState.current);
+        for (let i = 0; i < presses; i += 1) geolocateRef.current?.trigger();
       },
     }),
     [],
@@ -217,12 +232,13 @@ export function OutageMap({
    * on the ref's timing. The parameter is optional for callers that have neither.
    */
   const syncViewport = useCallback(
-    (mapInstance?: Pick<MapRef, "getBounds" | "getZoom">) => {
+    (mapInstance?: Pick<MapRef, "getBounds" | "getZoom" | "getCenter">) => {
       const map = mapInstance ?? mapRef.current;
       if (!map) return;
 
       const bounds = map.getBounds();
       const zoom = map.getZoom();
+      const center = map.getCenter();
 
       setViewport({
         bounds: [
@@ -242,6 +258,10 @@ export function OutageMap({
           maxLat: bounds.getNorth(),
         },
         zoom,
+        // The map's own center, not the middle of the bounds: while a report
+        // is being placed on a phone the map is padded by the sheet, and the
+        // pin sits on the padded center, well above the middle of the box.
+        { latitude: center.lat, longitude: center.lng },
       );
     },
     [onBoundsChange],
@@ -262,12 +282,20 @@ export function OutageMap({
     [picking, onPickMove],
   );
 
+  /** The padding the map is meant to have; see the picking effect below. */
+  const padding = useRef(NO_PADDING);
+
   useEffect(() => {
     if (!flyTo || !mapRef.current) return;
 
     mapRef.current.flyTo({
       center: [flyTo.longitude, flyTo.latitude],
       zoom: flyTo.zoom,
+      // A new camera move ends the one running. Carrying the padding along
+      // means a position that arrives while the map is still easing into its
+      // report padding (below) finishes that too, instead of leaving it half
+      // way with the pin beside the place it reports.
+      padding: padding.current,
       duration: 1200,
       essential: true,
     });
@@ -331,7 +359,8 @@ export function OutageMap({
     if (!map) return;
     const sheet =
       picking && !isWide() ? Math.min(280, map.getContainer().clientHeight * 0.5) : 0;
-    map.easeTo({ padding: { top: 0, right: 0, left: 0, bottom: sheet }, duration: 250 });
+    padding.current = { ...NO_PADDING, bottom: sheet };
+    map.easeTo({ padding: padding.current, duration: 250 });
   }, [picking]);
 
   // Ticks once a minute rather than being read during render, so marker
@@ -387,8 +416,26 @@ export function OutageMap({
       }}
       onClick={() => onBackgroundClick?.()}
       onMove={handleMove}
-      onMoveEnd={(event) => syncViewport(event.target)}
+      onMoveStart={(event) => {
+        // Only a gesture carries the browser event that caused it.
+        if (event.originalEvent) onUserMove?.();
+      }}
+      onMoveEnd={(event) => {
+        const map = event.target;
+        syncViewport(map);
+        // A drag or a pinch can cut the easing short as well. Once the map
+        // rests, put its center back under the pin.
+        if (picking && !map.isMoving() && map.getPadding().bottom !== padding.current.bottom) {
+          map.easeTo({ padding: padding.current, duration: 150 });
+        }
+      }}
       onError={(event) => {
+        // No map came of it: the constructor threw, which means no WebGL.
+        // react-map-gl reports that here with no target.
+        if (!event.target) {
+          onUnavailable?.();
+          return;
+        }
         // A tile-host failure should degrade to the blank style, not a blank page.
         if (String(event.error?.message ?? "").includes("style")) {
           setStyleFailed(true);
@@ -412,15 +459,29 @@ export function OutageMap({
         // Street level when the fix is good; a poor fix (a wide accuracy
         // circle) fits the circle instead, so it stops further out on its own.
         fitBoundsOptions={{ maxZoom: PRECISE_ZOOM }}
-        onGeolocate={() => onLocated?.()}
-        onError={(event) =>
+        onTrackUserLocationStart={() => {
+          locateState.current = { following: true, errored: false };
+        }}
+        onTrackUserLocationEnd={() => {
+          locateState.current = { following: false, errored: false };
+        }}
+        onGeolocate={() => {
+          locateState.current.errored = false;
+          onLocated?.();
+        }}
+        onError={(event) => {
+          // A refusal switches the control off; any other failure leaves it on.
+          locateState.current =
+            event.code === 1
+              ? { following: false, errored: false }
+              : { ...locateState.current, errored: true };
           onLocateError?.(
             event.code === 1
               ? "Location access is blocked for this site. Allow it in your browser settings, or search for an address."
               : "Could not get your location. Try again, or search for an address.",
             event.code === 1,
-          )
-        }
+          );
+        }}
       />
 
       {/* Where the last search landed. Not interactive: it marks a spot, and

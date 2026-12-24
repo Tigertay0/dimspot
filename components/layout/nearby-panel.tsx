@@ -12,11 +12,14 @@ import {
 import { SERVICE_COVERAGE, SERVICE_META, SEVERITY_META, sourceLabel } from "@/lib/constants";
 import { haversineMeters } from "@/lib/geo";
 import { locationLabel, outageTitle, pluralize, timeAgo } from "@/lib/format";
-import { useFilters } from "@/lib/store/filters";
+import { nothingSelected, useFilters } from "@/lib/store/filters";
 import type { Advisory, Outage } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { ServiceBadge, SeverityLabel } from "@/components/map/markers";
 import { cn } from "@/lib/utils";
+
+/** Rows drawn at once. A reader works from the top; the rest is a zoom away. */
+const MAX_ROWS = 50;
 
 /**
  * The list companion to the map.
@@ -32,6 +35,7 @@ export function NearbyPanel({
   networkAlerts,
   advisories,
   loading,
+  answered,
   failed,
   onRetry,
   center,
@@ -49,6 +53,8 @@ export function NearbyPanel({
   networkAlerts: Outage[];
   advisories: Advisory[];
   loading: boolean;
+  /** The server has answered at least once. Until then an empty list means nothing. */
+  answered: boolean;
   /** The outage fetch failed, so this list is not an answer about the world. */
   failed: boolean;
   onRetry: () => void;
@@ -65,9 +71,13 @@ export function NearbyPanel({
       )
     : outages;
 
-  const visible = sorted.slice(0, 50);
+  const visible = sorted.slice(0, MAX_ROWS);
+  const hidden = sorted.length - visible.length;
   const active = outages.filter((o) => o.status === "active").length;
   const serviceTypes = useFilters((s) => s.serviceTypes);
+  const severities = useFilters((s) => s.severities);
+  const providerIds = useFilters((s) => s.providerIds);
+  const filteredOut = nothingSelected({ serviceTypes, severities, providerIds });
 
   /**
    * What the collapsed bar says when there is nothing to report.
@@ -81,22 +91,26 @@ export function NearbyPanel({
   const lone = serviceTypes.length === 1 ? serviceTypes[0] : null;
   const kind = lone ? `${SERVICE_META[lone].shortLabel.toLowerCase()} ` : "";
 
-  // A failed fetch says nothing about what is in view, so it never borrows the
-  // "no outages" wording — or the reassuring tick next to it.
-  const summary = failed
-    ? outages.length > 0
-      ? // A refetch failed over data that did load, so the list is real but
-        // stale. Saying it could not load would be wrong in the other direction.
-        "Outages may be out of date"
-      : "Could not load outages"
-    : active > 0
-      ? `${active.toLocaleString()} ${kind}outage${active === 1 ? "" : "s"} in view`
-      : `No ${kind}outages in view`;
+  function summarize(): string {
+    if (filteredOut) return "Your filters hide everything";
+    // A failed fetch says nothing about what is in view, so it never borrows
+    // the "no outages" wording, or the reassuring tick next to it.
+    if (failed) {
+      // A refetch that failed over data that did load: the list is real but
+      // old. Saying it could not load would be wrong in the other direction.
+      return outages.length > 0 ? "Outages may be out of date" : "Could not load outages";
+    }
+    // Neither does a request still on its way.
+    if (!answered) return "Loading outages";
+    if (active === 0) return `No ${kind}outages in view`;
+    return `${active.toLocaleString()} ${kind}outage${active === 1 ? "" : "s"} in view`;
+  }
+  const summary = summarize();
 
   // A carrier failing everywhere is not "in view", so it is not in that count.
   // With nothing else to show, it is the summary.
   const headline =
-    !failed && active === 0 && networkAlerts.length > 0
+    !failed && !filteredOut && active === 0 && networkAlerts.length > 0
       ? `${networkAlerts.length} network alert${networkAlerts.length === 1 ? "" : "s"}`
       : summary;
 
@@ -118,10 +132,14 @@ export function NearbyPanel({
 
       {networkAlerts.length > 0 && visible.length > 0 && <SectionLabel>In this area</SectionLabel>}
 
-      {visible.length === 0 && (networkAlerts.length === 0 || failed) && (
+      {visible.length === 0 && (networkAlerts.length === 0 || failed || filteredOut) && (
         <li>
-          {failed ? (
+          {filteredOut ? (
+            <FilteredState />
+          ) : failed ? (
             <FailedState onRetry={onRetry} loading={loading} />
+          ) : !answered ? (
+            <LoadingState />
           ) : (
             <EmptyState
               advisories={advisories}
@@ -151,6 +169,12 @@ export function NearbyPanel({
           />
         </li>
       ))}
+
+      {hidden > 0 && (
+        <li className="px-3 pt-3 pb-5 text-sm text-muted-foreground">
+          The nearest {MAX_ROWS} are listed. Zoom in to see the other {hidden.toLocaleString()}.
+        </li>
+      )}
     </>
   );
 
@@ -274,6 +298,46 @@ function Row({
         </span>
       </span>
     </button>
+  );
+}
+
+/** Rows the size of real ones, so the list does not jump when they arrive. */
+function LoadingState() {
+  return (
+    <div role="status">
+      <span className="sr-only">Loading outages</span>
+      {["w-2/5", "w-1/2", "w-1/3", "w-2/5"].map((width, index) => (
+        <div
+          key={index}
+          aria-hidden
+          className="flex animate-pulse items-center gap-3 px-3 py-3"
+          style={{ animationDelay: `${index * 120}ms` }}
+        >
+          <span className="size-10 shrink-0 rounded-full bg-secondary" />
+          <span className="flex-1 space-y-2">
+            <span className={cn("block h-3.5 rounded-full bg-secondary", width)} />
+            <span className="block h-3 w-3/5 rounded-full bg-secondary" />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Every severity, or every provider, is switched off: say so, and undo it. */
+function FilteredState() {
+  const selectAll = useFilters((s) => s.selectAll);
+  return (
+    <div className="flex flex-col items-center px-4 py-6 text-center">
+      <p className="text-sm font-medium">Your filters hide everything</p>
+      <p className="mt-1 max-w-xs text-sm text-muted-foreground">
+        Every severity or every provider is switched off, so there is nothing to show. This does
+        not mean there are no outages.
+      </p>
+      <Button variant="secondary" onClick={selectAll} className="mt-4">
+        Reset filters
+      </Button>
+    </div>
   );
 }
 

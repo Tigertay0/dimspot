@@ -106,6 +106,8 @@ export function SearchBar({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [resolving, setResolving] = useState(false);
+  /** The result whose name is in the box: already answered, not a new search. */
+  const [chosen, setChosen] = useState<GeocodeResult | null>(null);
   /** The text a submitted search found nothing for. */
   const [noMatch, setNoMatch] = useState<string | null>(null);
   /** The submitted search itself failed (rate limit, upstream down) — distinct from a genuine empty result. */
@@ -138,7 +140,7 @@ export function SearchBar({
   }, []);
 
   const canLocate = Boolean(onLocate);
-  const typing = debounced.length >= 2;
+  const typing = debounced.length >= 2 && !(chosen && debounced === splitLabel(chosen.label).title);
   const { data: results = [], isFetching, isError } = useQuery({
     queryKey: ["geocode-suggest", debounced],
     enabled: typing,
@@ -175,6 +177,7 @@ export function SearchBar({
     (result: GeocodeResult) => {
       onPick(result);
       setValue(splitLabel(result.label).title);
+      setChosen(result);
       setNoMatch(null);
       setSubmitFailed(false);
       close();
@@ -205,6 +208,12 @@ export function SearchBar({
     const text = value.trim();
     if (text.length < 2 || resolving) return;
 
+    // Enter on a place already chosen goes back to it.
+    if (chosen) {
+      choose(chosen);
+      return;
+    }
+
     if (text === debounced && !isFetching && results[0]) {
       choose(results[0]);
       return;
@@ -217,6 +226,9 @@ export function SearchBar({
       // decisive answer, so only that one's failure counts as an error.
       const suggested = await geocode(suggestParams(text)).catch(() => []);
       const found = suggested[0] ?? (await geocode(new URLSearchParams({ q: text })))[0];
+      // Typed on while this was out: that text gets its own answer, and this
+      // one would overwrite it and move the map somewhere unasked for.
+      if (inputRef.current?.value.trim() !== text) return;
       if (found) choose(found);
       else setNoMatch(text);
     } catch {
@@ -306,6 +318,7 @@ export function SearchBar({
           value={value}
           onChange={(event) => {
             setValue(event.target.value);
+            setChosen(null);
             setActive(-1);
             setNoMatch(null);
             setSubmitFailed(false);
@@ -353,6 +366,7 @@ export function SearchBar({
             type="button"
             onClick={() => {
               setValue("");
+              setChosen(null);
               setDebounced("");
               setNoMatch(null);
               setSubmitFailed(false);

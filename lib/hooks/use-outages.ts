@@ -1,7 +1,9 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useFilters } from "@/lib/store/filters";
+import { VERIFICATION_THRESHOLD } from "@/lib/constants";
+import { request } from "@/lib/request";
+import { nothingSelected, useFilters } from "@/lib/store/filters";
 import type {
   Advisory,
   BoundingBox,
@@ -12,23 +14,6 @@ import type {
   OutageDetail,
   Provider,
 } from "@/lib/types";
-
-/** Thin fetch wrapper that surfaces the API's error message to the caller. */
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
-
-  const body = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(
-      (body as { error?: string }).error ?? `Request failed (${response.status})`,
-    );
-  }
-  return body as T;
-}
 
 /**
  * Round the viewport before it becomes a cache key. Panning by a few pixels
@@ -96,8 +81,7 @@ export function useOutages(bounds: BoundingBox | null) {
   const resolvedHours = useFilters((s) => s.resolvedHours);
 
   const rounded = bounds ? roundBounds(bounds) : null;
-  const nothingSelected =
-    serviceTypes.length === 0 || severities.length === 0;
+  const empty = nothingSelected({ serviceTypes, severities, providerIds });
 
   return useQuery({
     queryKey: [
@@ -108,11 +92,13 @@ export function useOutages(bounds: BoundingBox | null) {
       providerIds,
       resolvedHours,
     ],
-    enabled: rounded !== null && !nothingSelected,
+    enabled: rounded !== null && !empty,
     // Outages are live data; refetch often enough to feel current without
     // hammering the API while someone reads a detail sheet.
     refetchInterval: 60_000,
-    placeholderData: (previous) => previous,
+    // Not when everything is filtered out: the query never runs then, so the
+    // last list would stay on the map as if it still applied.
+    placeholderData: empty ? undefined : (previous) => previous,
     queryFn: () => {
       const params = new URLSearchParams({
         services: serviceTypes.join(","),
@@ -202,32 +188,45 @@ export function useCreateOutage() {
   });
 }
 
-export function useConfirmOutage(outageId: string) {
+/**
+ * The three writes below take the outage's id with the call, not from the hook.
+ * One detail sheet serves every outage in turn, and TanStack Query hands a
+ * mutation still in flight the options of the latest render: with the id
+ * closed over, a slow answer for one outage updated, or rolled back, the one
+ * opened after it.
+ */
+export function useConfirmOutage() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (confirmed: boolean) =>
+    mutationFn: ({ id, confirmed }: { id: string; confirmed: boolean }) =>
       request<{ verificationCount: number; confirmedByMe: boolean }>(
-        `/api/outages/${outageId}/confirm`,
+        `/api/outages/${id}/confirm`,
         { method: confirmed ? "POST" : "DELETE" },
       ),
 
     // Optimistic: the confirm button is the app's most-tapped control and a
     // round-trip of latency on it reads as a broken button.
-    onMutate: async (confirmed) => {
-      await queryClient.cancelQueries({ queryKey: ["outage", outageId] });
-      const previous = queryClient.getQueryData<{ outage: OutageDetail }>([
-        "outage",
-        outageId,
-      ]);
+    onMutate: async ({ id, confirmed }) => {
+      await queryClient.cancelQueries({ queryKey: ["outage", id] });
+      const previous = queryClient.getQueryData<{ outage: OutageDetail }>(["outage", id]);
 
       if (previous) {
-        queryClient.setQueryData(["outage", outageId], {
+        const verificationCount = Math.max(
+          0,
+          previous.outage.verificationCount + (confirmed ? 1 : -1),
+        );
+        queryClient.setQueryData(["outage", id], {
           outage: {
             ...previous.outage,
             confirmedByMe: confirmed,
-            verificationCount:
-              previous.outage.verificationCount + (confirmed ? 1 : -1),
+            verificationCount,
+            // The same rule the server applies, so the third household sees
+            // "verified" with its own tap rather than a moment later.
+            isVerified:
+              previous.outage.origin === "crowdsourced"
+                ? verificationCount >= VERIFICATION_THRESHOLD
+                : previous.outage.isVerified,
           },
         });
       }
@@ -235,44 +234,44 @@ export function useConfirmOutage(outageId: string) {
       return { previous };
     },
 
-    onError: (_error, _vars, context) => {
+    onError: (_error, { id }, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(["outage", outageId], context.previous);
+        queryClient.setQueryData(["outage", id], context.previous);
       }
     },
 
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["outage", outageId] });
+    onSettled: (_data, _error, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ["outage", id] });
       queryClient.invalidateQueries({ queryKey: ["outages"] });
     },
   });
 }
 
-export function useAddComment(outageId: string) {
+export function useAddComment() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (comment: string) =>
-      request<{ comment: OutageComment }>(`/api/outages/${outageId}/comments`, {
+    mutationFn: ({ id, comment }: { id: string; comment: string }) =>
+      request<{ comment: OutageComment }>(`/api/outages/${id}/comments`, {
         method: "POST",
         body: JSON.stringify({ comment, commentType: "update" }),
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["outage", outageId] });
+    onSuccess: (_data, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ["outage", id] });
     },
   });
 }
 
-export function useResolveOutage(outageId: string) {
+export function useResolveOutage() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () =>
-      request<{ outage: OutageDetail }>(`/api/outages/${outageId}/resolve`, {
+    mutationFn: ({ id }: { id: string }) =>
+      request<{ outage: OutageDetail }>(`/api/outages/${id}/resolve`, {
         method: "POST",
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["outage", outageId] });
+    onSuccess: (_data, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ["outage", id] });
       queryClient.invalidateQueries({ queryKey: ["outages"] });
     },
   });
