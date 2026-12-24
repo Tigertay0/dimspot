@@ -6,6 +6,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useIsDesktop } from "@/lib/hooks/use-is-desktop";
+import { SheetDockTarget } from "./sheet-dock";
 
 /**
  * Sheet — a Dialog anchored to an edge.
@@ -15,11 +16,6 @@ import { useIsDesktop } from "@/lib/hooks/use-is-desktop";
  * for in section 5.1.
  */
 
-/**
- * Where a docked sheet is drawn on a wide screen: the list column beside the
- * map. The shell provides the element; without one, nothing docks.
- */
-const SheetDockTarget = React.createContext<HTMLElement | null>(null);
 const SheetDocked = React.createContext(false);
 
 /**
@@ -188,7 +184,6 @@ export {
   SheetClose,
   SheetContent,
   SheetDescription,
-  SheetDockTarget,
   SheetFooter,
   SheetHeader,
   SheetOverlay,

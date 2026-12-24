@@ -18,26 +18,36 @@ import Link from "next/link";
 import { BrandMark } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/use-toast";
-import { FilterSheet } from "@/components/filters/filter-sheet";
 import { CoverageNote, TypeTabs } from "@/components/filters/type-chips";
 import { Button } from "@/components/ui/button";
-import { SheetDockTarget } from "@/components/ui/sheet";
-import { OutageMap, type MapControls, type MapView } from "@/components/map/outage-map";
+import { SheetDockTarget } from "@/components/ui/sheet-dock";
+import type { MapControls, MapView } from "@/components/map/outage-map";
+import { preloadBasemap } from "@/components/map/use-tinted-basemap";
 import { NearbyPanel } from "@/components/layout/nearby-panel";
-import { AdvisorySheet } from "@/components/outage/advisory-sheet";
-import { OutageDetailSheet } from "@/components/outage/outage-detail-sheet";
 import { OutagePreview } from "@/components/outage/outage-preview";
-import { ReportSheet } from "@/components/report/report-sheet";
 import { SearchBar } from "@/components/search/search-bar";
-import { AuthSheet } from "@/components/auth/auth-sheet";
 import { DemoBanner } from "./demo-banner";
 import { NetworkAlerts } from "./network-alerts";
-import { SettingsSheet } from "./settings-sheet";
+import { LazySheet } from "./lazy-sheet";
+import {
+  accountPart,
+  advisoryPart,
+  detailPart,
+  filterPart,
+  loadSheets,
+  mapPart,
+  reportPart,
+  settingsPart,
+} from "./parts";
 import { useAppearance } from "@/lib/hooks/use-appearance";
 import { usePreferences } from "@/lib/hooks/use-preferences";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { useIsDesktop } from "@/lib/hooks/use-is-desktop";
+import { useLazyPart } from "@/lib/lazy-part";
 import { locationAllowed, rememberLocationUse } from "@/lib/location";
+
+// Asked for as soon as this file runs, not once the page has been drawn.
+if (typeof window !== "undefined") mapPart.load();
 
 /** Stable identity: a new empty list each render would rebuild the marker index. */
 const NO_OUTAGES: Outage[] = [];
@@ -111,6 +121,11 @@ export function MapShell() {
    * panned. Picking the right style up front removes the swap entirely.
    */
   const { theme } = useAppearance();
+  const hydrated = useHydrated();
+  useEffect(() => {
+    if (hydrated) preloadBasemap(theme);
+  }, [hydrated, theme]);
+  const { Part: OutageMap, failed: mapFailed } = useLazyPart(mapPart);
 
   const { data: session, isFetched: sessionKnown } = useSession();
   const { data: saved, isFetched: preferencesKnown } = usePreferences();
@@ -161,7 +176,20 @@ export function MapShell() {
   const [mapReady, setMapReady] = useState(false);
   // No WebGL means no map, but the list, search and reporting do not need one:
   // the area to list is then taken from the last place asked for.
-  const [mapUnavailable, setMapUnavailable] = useState(false);
+  // The same goes for a map library that did not download.
+  const [noWebgl, setNoWebgl] = useState(false);
+  const mapUnavailable = noWebgl || mapFailed;
+  // The sheets come once the map is up and the browser has a quiet moment.
+  const settled = mapReady || mapUnavailable;
+  useEffect(() => {
+    if (!settled) return;
+    if (typeof requestIdleCallback !== "function") {
+      const timer = setTimeout(loadSheets, 1000);
+      return () => clearTimeout(timer);
+    }
+    const idle = requestIdleCallback(loadSheets, { timeout: 4000 });
+    return () => cancelIdleCallback(idle);
+  }, [settled]);
   const area = useMemo(
     () => (mapUnavailable ? (flyTo ? boundsAround(flyTo) : COUNTRY_BOUNDS) : bounds),
     [mapUnavailable, flyTo, bounds],
@@ -237,7 +265,6 @@ export function MapShell() {
   const coverageNote = selectedServiceTypes.length === 1;
 
   // Night is the default; dusk and "match system" are chosen in settings.
-  const hydrated = useHydrated();
   useEffect(() => {
     // The pre-paint script in the root layout already set the right class; the
     // hydration pass still reports the server default, so leave it alone until then.
@@ -449,9 +476,12 @@ export function MapShell() {
     window.history.replaceState({}, "", window.location.pathname + (query ? `?${query}` : ""));
   }, [selectedId]);
 
-  const list = (
+  // The page is drawn on the server without knowing the screen, so until it is
+  // hydrated both places for the list are there and CSS shows the right one.
+  // Adding the column afterwards pushed the map and everything on it aside.
+  const listFor = (docked: boolean) => (
     <NearbyPanel
-      docked={desktop}
+      docked={docked}
       outages={placed}
       networkAlerts={networkAlerts}
       advisories={advisories}
@@ -481,6 +511,8 @@ export function MapShell() {
       <header className="relative z-30 shrink-0 bg-card pt-[max(0.75rem,env(safe-area-inset-top))] shadow-[0_1px_0_var(--border)]">
         <Link
           href="/"
+          // Few people leave the map for the homepage: not worth its download.
+          prefetch={false}
           className="absolute left-5 top-[max(0.75rem,env(safe-area-inset-top))] hidden h-14 items-center gap-2 text-base font-semibold tracking-[-0.02em] lg:flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <BrandMark />
@@ -517,50 +549,57 @@ export function MapShell() {
       <div className="relative flex min-h-0 flex-1">
         {/* The list column. Detail and report open inside it (Sheet dock), so
             the map beside it is never covered. */}
-        {desktop && (
-          <aside
-            ref={setDockTarget}
-            className="relative z-20 flex w-[400px] shrink-0 flex-col border-r bg-card"
-          >
-            {list}
-          </aside>
-        )}
+        <aside
+          ref={setDockTarget}
+          className="relative z-20 hidden w-[400px] shrink-0 flex-col border-r bg-card lg:flex"
+        >
+          {(desktop || !hydrated) && listFor(true)}
+        </aside>
 
         <div className="relative min-w-0 flex-1" data-preview={preview ? "" : undefined}>
-          <OutageMap
-            outages={placed}
-            advisories={advisories}
-            onSelectAdvisory={setSelectedAdvisory}
-            selectedId={previewId ?? selectedId}
-            onSelect={desktop ? handleSelect : handleMarker}
-            // A tap on the map itself puts the outage away: the card, the docked
-            // detail on a wide screen, and the shaded area with them.
-            onBackgroundClick={() => {
-              setPreviewId(null);
-              setSelectedId(null);
-            }}
-            onBoundsChange={handleBoundsChange}
-            flyTo={flyTo}
-            picking={picking}
-            onPickMove={setCenter}
-            theme={theme}
-            controls={mapControls}
-            onLocateError={handleLocateError}
-            onLocated={handleLocated}
-            onReady={() => setMapReady(true)}
-            onUnavailable={() => setMapUnavailable(true)}
-            onUserMove={dropReportFix}
-            searchPin={searchPin}
-            selectedArea={selectedArea ?? null}
-          />
+          {OutageMap && (
+            <OutageMap
+              outages={placed}
+              advisories={advisories}
+              onSelectAdvisory={setSelectedAdvisory}
+              selectedId={previewId ?? selectedId}
+              onSelect={desktop ? handleSelect : handleMarker}
+              // A tap on the map itself puts the outage away: the card, the docked
+              // detail on a wide screen, and the shaded area with them.
+              onBackgroundClick={() => {
+                setPreviewId(null);
+                setSelectedId(null);
+              }}
+              onBoundsChange={handleBoundsChange}
+              flyTo={flyTo}
+              picking={picking}
+              onPickMove={setCenter}
+              theme={theme}
+              controls={mapControls}
+              onLocateError={handleLocateError}
+              onLocated={handleLocated}
+              onReady={() => setMapReady(true)}
+              onUnavailable={() => setNoWebgl(true)}
+              onUserMove={dropReportFix}
+              searchPin={searchPin}
+              selectedArea={selectedArea ?? null}
+            />
+          )}
 
           {mapUnavailable && (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-secondary px-8 pb-32 text-center lg:pb-0">
-              <p className="text-base font-semibold">The map can&apos;t be drawn here</p>
-              <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-                This browser has WebGL turned off. The outage list, search and reporting still
-                work: search for a place to see what is out there.
+              <p className="text-base font-semibold">
+                {noWebgl ? "The map can't be drawn here" : "The map did not load"}
               </p>
+              <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+                {noWebgl ? "This browser has WebGL turned off. " : ""}The outage list, search and
+                reporting still work: search for a place to see what is out there.
+              </p>
+              {!noWebgl && (
+                <Button variant="outline" className="mt-4 rounded-full" onClick={mapPart.load}>
+                  Try again
+                </Button>
+              )}
             </div>
           )}
 
@@ -642,7 +681,7 @@ export function MapShell() {
           </div>
 
           {!desktop && !picking && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 lg:hidden">
               <div className="mx-auto max-w-lg">
                 {/* Above the sheet: the preview of the tapped marker, or else
                     the report button. Neither shows while the list is open,
@@ -671,7 +710,7 @@ export function MapShell() {
                   </div>
                 )}
 
-                {list}
+                {listFor(false)}
               </div>
             </div>
           )}
@@ -679,66 +718,88 @@ export function MapShell() {
       </div>
 
       <SheetDockTarget.Provider value={dockTarget}>
-      <FilterSheet open={filtersOpen} onOpenChange={setFiltersOpen} />
-
-      <ReportSheet
-        open={reportOpen}
-        onOpenChange={setReportOpen}
-        pickedLocation={reportCenter}
-        mapZoom={reportZoom}
-        mapUnavailable={mapUnavailable}
-        onPlacePin={placeReportPin}
-        onLocate={locateReportPin}
-        onRequestPicking={handlePicking}
-        onReported={setSelectedId}
+      <LazySheet
+        part={filterPart}
+        wanted={filtersOpen}
+        onFailed={() => setFiltersOpen(false)}
+        props={{ open: filtersOpen, onOpenChange: setFiltersOpen }}
       />
 
-      <AdvisorySheet
-        advisory={selectedAdvisory}
-        onOpenChange={(open) => {
-          if (!open) setSelectedAdvisory(null);
+      <LazySheet
+        part={reportPart}
+        wanted={reportOpen}
+        onFailed={() => setReportOpen(false)}
+        props={{
+          open: reportOpen,
+          onOpenChange: setReportOpen,
+          pickedLocation: reportCenter,
+          mapZoom: reportZoom,
+          mapUnavailable,
+          onPlacePin: placeReportPin,
+          onLocate: locateReportPin,
+          onRequestPicking: handlePicking,
+          onReported: setSelectedId,
         }}
       />
 
-      <AuthSheet
-        open={authOpen}
-        onOpenChange={(open) => {
-          setAuthOpen(open);
-          if (!open) setResetToken(null);
+      <LazySheet
+        part={advisoryPart}
+        wanted={selectedAdvisory !== null}
+        onFailed={() => setSelectedAdvisory(null)}
+        props={{
+          advisory: selectedAdvisory,
+          onOpenChange: (open) => {
+            if (!open) setSelectedAdvisory(null);
+          },
         }}
-        session={session}
-        resetToken={resetToken}
-        onResetTokenUsed={() => setResetToken(null)}
       />
 
-      <SettingsSheet
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        currentView={{ ...center, zoom }}
-        onGoToPlace={(place) =>
-          setFlyTo({
-            latitude: place.latitude,
-            longitude: place.longitude,
-            zoom: place.zoom,
-          })
-        }
-        onShowHome={(place) =>
-          setFlyTo({ latitude: place.latitude, longitude: place.longitude, zoom: PRECISE_ZOOM })
-        }
-        onAccount={
-          session?.capabilities.accounts
+      <LazySheet
+        part={accountPart}
+        wanted={authOpen}
+        onFailed={() => setAuthOpen(false)}
+        props={{
+          open: authOpen,
+          onOpenChange: (open) => {
+            setAuthOpen(open);
+            if (!open) setResetToken(null);
+          },
+          session,
+          resetToken,
+          onResetTokenUsed: () => setResetToken(null),
+        }}
+      />
+
+      <LazySheet
+        part={settingsPart}
+        wanted={settingsOpen}
+        onFailed={() => setSettingsOpen(false)}
+        props={{
+          open: settingsOpen,
+          onOpenChange: setSettingsOpen,
+          currentView: { ...center, zoom },
+          onGoToPlace: (place) =>
+            setFlyTo({ latitude: place.latitude, longitude: place.longitude, zoom: place.zoom }),
+          onShowHome: (place) =>
+            setFlyTo({ latitude: place.latitude, longitude: place.longitude, zoom: PRECISE_ZOOM }),
+          onAccount: session?.capabilities.accounts
             ? () => {
                 setSettingsOpen(false);
                 setAuthOpen(true);
               }
-            : undefined
-        }
+            : undefined,
+        }}
       />
 
-      <OutageDetailSheet
-        outageId={selectedId}
-        onOpenChange={(open) => {
-          if (!open) setSelectedId(null);
+      <LazySheet
+        part={detailPart}
+        wanted={selectedId !== null}
+        onFailed={() => setSelectedId(null)}
+        props={{
+          outageId: selectedId,
+          onOpenChange: (open) => {
+            if (!open) setSelectedId(null);
+          },
         }}
       />
       </SheetDockTarget.Provider>

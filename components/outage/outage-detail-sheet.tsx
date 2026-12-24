@@ -18,7 +18,7 @@ import {
   sourceAttribution,
   sourceLabel,
 } from "@/lib/constants";
-import { sharePercent } from "@/components/map/area-layer";
+import { sharePercent } from "@/lib/map/area-note";
 import {
   dayAndTime,
   locationLabel,

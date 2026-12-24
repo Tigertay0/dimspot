@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "maplibre-gl/dist/maplibre-gl.css";
 
 /* Supplies the data-[state=open]:animate-in enter/exit utilities that the
    Radix-based sheet and dialog rely on. Tailwind v4 loads plugins from CSS. */
@@ -187,49 +186,6 @@
 /* The home indicator and browser toolbars: nothing tappable sits under them. */
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-
-/* MapLibre's own chrome. The zoom and locate buttons are the shell's (see
-   map-shell.tsx), so only the attribution is left to style: a small panel
-   in the app's palette, lifted clear of the list bar that covers the bottom
-   edge on a phone. OpenStreetMap's licence needs it reachable at all times. */
-.maplibregl-ctrl-bottom-left {
-  bottom: calc(3.75rem + env(safe-area-inset-bottom, 0px));
-  left: 0.5rem;
-}
-/* A marker's preview card sits where the button is; move above the card. */
-[data-preview] .maplibregl-ctrl-bottom-left {
-  bottom: calc(11.75rem + env(safe-area-inset-bottom, 0px));
-}
-/* Beside the list column there is no bar to clear. */
-@media (min-width: 1024px) {
-  .maplibregl-ctrl-bottom-left {
-    bottom: 0.25rem;
-  }
-}
-.maplibregl-ctrl.maplibregl-ctrl-attrib {
-  background-color: var(--card);
-  color: var(--muted-foreground);
-  border: 1px solid var(--border);
-  font-size: 10px;
-}
-.maplibregl-ctrl-attrib a {
-  color: inherit;
-}
-.maplibregl-ctrl-attrib.maplibregl-compact {
-  min-height: 24px;
-  border-radius: 6px;
-}
-.maplibregl-ctrl-attrib-button {
-  border-radius: 999px;
-  background-color: transparent !important;
-}
-.dark .maplibregl-ctrl-attrib-button {
-  filter: invert(1) opacity(0.7);
-}
-.maplibregl-user-location-dot,
-.maplibregl-user-location-dot::before {
-  background-color: #4c8dff;
 }
 
 @keyframes pulse-ring {
