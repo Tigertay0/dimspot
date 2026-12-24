@@ -8,12 +8,11 @@
  * Figure adapted from "Number Ticker" by danielpetho on 21st.dev (21st.dev/@danielpetho/components/basic-number-ticker).
  */
 
-import { motion, useInView } from "motion/react";
 import { useRef, useState } from "react";
-import { usePrefersReducedMotion } from "@/lib/landing/use-prefers-reduced-motion";
 import { cn } from "@/lib/utils";
 import { StatusDot } from "./status-dot";
 import { Ticker } from "./ticker";
+import { useShown } from "./use-shown";
 
 type Status = "up" | "degraded" | "down";
 interface Day {
@@ -29,7 +28,6 @@ const DAYS_SHOWN = 30;
 const MOBILE_FROM = 18;
 /** The card rests on the example outage, so the story reads without hovering. */
 const OUTAGE_DAY = 21;
-const EASE = [0.16, 1, 0.3, 1] as const;
 
 /** Example data, labelled as such on the card. Fixed dates keep server and client output identical. */
 function exampleDays(): Day[] {
@@ -47,7 +45,7 @@ function exampleDays(): Day[] {
           { status: "up", pct: 81 },
           { status: "down", pct: 19 },
         ],
-        note: "2:14 PM to 6:40 PM · 41 reports",
+        note: "6:14 PM to 10:40 PM · 41 reports",
       };
     if (i === 26)
       return {
@@ -73,9 +71,7 @@ function worst(day: Day): Status {
 }
 
 export function StreetStatus() {
-  const reduce = usePrefersReducedMotion();
-  const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { once: true, amount: 0.5 });
+  const { ref, reveal, shown } = useShown<HTMLDivElement>(0.5);
   const [active, setActive] = useState<number>(OUTAGE_DAY);
   const [pinned, setPinned] = useState(false);
   // Announce day changes only for keyboard and click, not on every hover.
@@ -105,16 +101,19 @@ export function StreetStatus() {
   return (
     <div
       ref={ref}
-      className="rounded-xl border border-[var(--m-line)] bg-[var(--m-surface)] p-6 shadow-[var(--m-shadow)] md:p-8"
+      className={cn(
+        "m-days rounded-xl border border-[var(--m-line)] bg-[var(--m-surface)] p-6 shadow-[var(--m-shadow)] md:p-8",
+        `is-${reveal}`,
+      )}
     >
       <div className="flex flex-wrap items-end justify-between gap-6">
         <div>
           <p className="text-base font-medium">Example: Elm St · Power</p>
-          <StatusDot className="mt-2 text-sm text-[var(--m-ink-2)]" label="Up now" />
+          <StatusDot className="mt-2 text-sm text-[var(--m-ink-2)]" label="Power is on" />
         </div>
         <p className="tabular-nums">
           <span className="text-[40px] leading-none font-medium tracking-[-0.02em] md:text-5xl">
-            <Ticker target={99.2} start={inView} decimals={1} />
+            <Ticker target={99.2} start={shown} decimals={1} />
           </span>
           <span className="ml-1 text-sm text-[var(--m-muted)]">% over 30 days</span>
         </p>
@@ -153,27 +152,24 @@ export function StreetStatus() {
               " flex-col overflow-visible rounded-[4px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--m-ink)] focus-visible:ring-offset-2",
             )}
           >
-            <motion.span
+            <span
               className={cn(
-                "m-bar flex h-full w-full origin-bottom flex-col transition-opacity duration-150",
+                "m-bar flex h-full w-full origin-bottom flex-col",
                 i !== active && "group-hover/bars:opacity-55 group-focus-within/bars:opacity-55",
               )}
-              initial={{ scaleY: 0 }}
-              animate={reduce || inView ? { scaleY: 1 } : undefined}
-              transition={reduce ? { duration: 0 } : { delay: i * 0.012, duration: 0.4, ease: EASE }}
+              style={{ ["--i" as string]: i }}
             >
               {d.segments.map((s, j) => (
                 <span key={j} style={{ height: `${s.pct}%`, backgroundColor: STATUS_VAR[s.status] }} className="w-full" />
               ))}
-            </motion.span>
-            {i === active ? (
-              <motion.span
-                layoutId="m-day-tick"
-                aria-hidden
-                className="absolute inset-x-0 -bottom-2 h-0.5 rounded-full bg-[var(--m-ink)]"
-                transition={reduce ? { duration: 0 } : { duration: 0.25, ease: EASE }}
-              />
-            ) : null}
+            </span>
+            <span
+              aria-hidden
+              className={cn(
+                "absolute inset-x-0 -bottom-2 h-0.5 rounded-full bg-[var(--m-ink)] transition-[opacity,transform] duration-200 ease-[var(--m-ease)]",
+                i === active ? "opacity-100" : "scale-x-0 opacity-0",
+              )}
+            />
           </button>
         ))}
       </div>
@@ -181,7 +177,7 @@ export function StreetStatus() {
       <div className="mt-3 flex justify-between text-sm text-[var(--m-muted)]">
         <span className="max-sm:hidden">{DAYS[0].label}</span>
         <span className="sm:hidden">{DAYS[MOBILE_FROM].label}</span>
-        <span>Today</span>
+        <span>{DAYS[DAYS_SHOWN - 1].label}</span>
       </div>
 
       <div
