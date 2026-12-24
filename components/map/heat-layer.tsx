@@ -35,8 +35,13 @@ export const MARKERS_MIN_ZOOM = 6;
  */
 function weightFor(outage: Outage): number {
   const customers = outage.customersAffected;
-  if (customers === null || customers <= 0) return 0.25;
-  return Math.min(1, Math.sqrt(customers / 5000));
+  if (customers !== null && customers > 0) return Math.min(1, Math.sqrt(customers / 5000));
+  // A neighbor's report counts households instead. Each stands for a few more
+  // that did not report, so sixty of them weigh like a mid-sized fault.
+  if (outage.origin === "crowdsourced") {
+    return Math.min(0.6, 0.25 + Math.sqrt(Math.max(0, outage.verificationCount)) * 0.045);
+  }
+  return 0.25;
 }
 
 export function outagesToGeoJSON(outages: Outage[]) {
@@ -83,15 +88,16 @@ export const heatLayer: LayerProps = {
     ],
     // Density reads differently as the points spread apart, so intensity rises
     // with zoom to keep the picture comparable rather than washing out.
-    "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 3, 0.55, 7, 1.8],
+    "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 3, 0.75, 7, 1.8],
     "heatmap-color": [
       "interpolate",
       ["linear"],
       ["heatmap-density"],
+      // Clear amber rather than clear black, which gave every spot a gray edge.
       0,
-      "rgba(0,0,0,0)",
-      0.12,
-      "rgba(255, 178, 26, 0.35)",
+      "rgba(255, 178, 26, 0)",
+      0.06,
+      "rgba(255, 178, 26, 0.45)",
       0.35,
       "rgba(255, 160, 40, 0.6)",
       0.6,
@@ -101,7 +107,7 @@ export const heatLayer: LayerProps = {
       1,
       "rgba(225, 45, 45, 0.96)",
     ],
-    "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 3, 11, 5, 24, 7, 44],
+    "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 3, 13, 5, 25, 7, 44],
     // Fades out as the marker layer fades in, so the handover is a crossfade
     // rather than a flash of bare map.
     "heatmap-opacity": [
@@ -109,7 +115,7 @@ export const heatLayer: LayerProps = {
       ["linear"],
       ["zoom"],
       3,
-      0.7,
+      0.85,
       MARKERS_MIN_ZOOM,
       0.6,
       HEAT_MAX_ZOOM,

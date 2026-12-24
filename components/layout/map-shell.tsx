@@ -597,7 +597,7 @@ export function MapShell() {
         </aside>
 
         <div
-          className="relative min-w-0 flex-1"
+          className="relative min-w-0 flex-1 bg-[var(--map-land)]"
           data-preview={preview ? "" : undefined}
           data-stale={cutOff ? "" : undefined}
         >
@@ -872,7 +872,7 @@ function ControlButton({
       aria-label={label}
       title={label}
       className={cn(
-        "flex size-11 items-center justify-center text-foreground transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none [&_svg]:size-[18px]",
+        "flex size-11 items-center justify-center text-foreground transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none [&_svg]:size-[18px] [&_svg]:transition-transform [&_svg]:duration-150 active:bg-accent active:[&_svg]:scale-90",
         className,
       )}
     >

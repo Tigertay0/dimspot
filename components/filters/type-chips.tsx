@@ -80,16 +80,25 @@ function Tab({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "flex min-w-14 flex-col items-center gap-1.5 border-b-2 px-1 pb-2.5 pt-3 text-xs font-medium leading-none",
+        "group relative flex min-w-14 flex-col items-center gap-1.5 px-1 pb-3 pt-3 text-xs font-medium leading-none",
         "transition-colors duration-150 [&_svg]:size-[22px] [&_svg]:stroke-[1.75]",
+        "[&_svg]:transition-transform [&_svg]:duration-150 active:[&_svg]:scale-90",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         active
-          ? "border-foreground text-foreground"
-          : "border-transparent text-muted-foreground hover:border-input hover:text-foreground",
+          ? "text-foreground"
+          : "text-muted-foreground hover:text-foreground",
       )}
     >
       {children}
       {label}
+      {/* Grows out from the middle of the tab, and back into it. */}
+      <span
+        aria-hidden
+        className={cn(
+          "absolute inset-x-0 bottom-0 h-0.5 rounded-full transition-[transform,background-color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
+          active ? "bg-foreground" : "scale-x-0 bg-input group-hover:scale-x-100",
+        )}
+      />
     </button>
   );
 }
