@@ -103,8 +103,9 @@ export function HowItWorks() {
           >
             <div
               className={cn(
-                "relative max-w-[440px] pl-8 transition-opacity duration-300 ease-[var(--m-ease)]",
-                active === i ? "opacity-100" : "opacity-60",
+                // Muted ink rather than opacity, so a step still reads before its turn.
+                "relative max-w-[440px] pl-8 text-[var(--m-muted)] transition-colors duration-300 ease-[var(--m-ease)]",
+                active === i && "text-[var(--m-ink)]",
               )}
             >
               <span aria-hidden className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-[var(--m-line)]">
@@ -119,7 +120,7 @@ export function HowItWorks() {
               <h3 className="mt-2 text-[clamp(22px,2.2vw,28px)] leading-[1.15] font-medium tracking-[-0.025em]">
                 {step.title}
               </h3>
-              <p className="mt-3 text-lg leading-[1.55] text-[var(--m-ink-2)]">{step.body}</p>
+              <p className="mt-3 text-lg leading-[1.55]">{step.body}</p>
             </div>
           </li>
         ))}

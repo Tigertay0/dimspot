@@ -9,6 +9,7 @@ Bugs, motion and speed for Dimspot. Nothing was deployed: these changes are on `
 | [#40](https://github.com/Tigertay0/dimspot/pull/40) | Opens the map without a connection, with old outages marked as old |
 | [#41](https://github.com/Tigertay0/dimspot/pull/41) | Rebuilds the homepage's phone and scroll scene |
 | [#42](https://github.com/Tigertay0/dimspot/pull/42) | Makes outages stand out on the map and links the list to it |
+| The one that adds this page | New link preview image, screenshots and measurements |
 
 The baseline was clean: type check, lint, 180 tests and the Cloudflare build all passed before any change. There are now 217 tests.
 
@@ -110,7 +111,23 @@ First-load size, gzipped:
 
 On `/map` the map library still has to be downloaded; it now comes after the page can be read and used. The scroll scene adds GSAP to the homepage only when a reader gets near it.
 
-Lighthouse results and the screenshots above are added in the last pull request.
+Lighthouse, median of three runs each, the two versions alternating. "Largest paint" is when the biggest thing on screen appears.
+
+| Page and test | Score | Largest paint | Layout shift | Downloaded |
+|---|---|---|---|---|
+| `/` phone | 92 to 99 | 3.05 s to 1.06 s | 0 to 0 | 1,421 KB to 346 KB |
+| `/` desktop | 100 to 100 | 0.64 s to 0.29 s | 0 to 0 | 919 KB to 346 KB |
+| `/map` phone, real slow connection | 39 to 49 | 6.93 s to 4.42 s | 0.069 to 0.069 | 1,015 KB to 969 KB |
+| `/map` phone, simulated | 51 to 44 | 4.88 s to 7.17 s | 0.070 to 0.069 | 1,015 KB to 969 KB |
+| `/map` desktop | 70 to 86 | 1.04 s to 1.37 s | 0.292 to 0.038 | 1,097 KB to 969 KB |
+
+How to read the map rows:
+- **The simulated phone test got worse, and the real slow connection got better.** The simulated test loads the page fast and then calculates what a slow phone would do. It counts the whole map library against the first text on the page. The other test slows the browser down for real and measures. That is closer to what a visitor sees, but both are here.
+- **Largest paint on desktop is 0.3 s later**, because the map itself now loads after the rest of the page.
+- **The layout shift that is left** comes from the "Demo data" notice, which only shows without a database.
+- Scores on `/map` are low in both versions partly because this machine draws the map without a graphics card.
+
+Accessibility and best practices score 100 on both pages, as before.
 
 **Caching.** Hashed scripts and styles were sent with "check again every time". `public/_headers` now lets browsers keep them for a year, and images and icons for a day. Checked with a local Cloudflare assets server, not on the live site.
 
