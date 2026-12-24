@@ -26,7 +26,6 @@ import { triggersToFollow, type LocateState } from "@/lib/map/locate";
 import { useNow } from "@/lib/hooks/use-now";
 import type { Advisory, BoundingBox, Outage, OutageArea } from "@/lib/types";
 import { AreaLayer, ESTIMATE_MIN_PX, areaBounds, zoomToShow } from "./area-layer";
-import { FALLBACK_STYLE } from "./basemap";
 import { MARKERS_MIN_ZOOM, heatLayer, outagesToGeoJSON } from "./heat-layer";
 import { AdvisoryMarker, ClusterMarker, OutageMarker, shortCount } from "./markers";
 import { useClusters, type ClusterProperties, type PointProperties } from "./use-clusters";
@@ -166,7 +165,6 @@ export function OutageMap({
     bounds: [number, number, number, number];
     zoom: number;
   } | null>(null);
-  const [styleFailed, setStyleFailed] = useState(false);
 
   const { clusters, expansionZoom, leaves } = useClusters(outages, viewport);
 
@@ -336,14 +334,12 @@ export function OutageMap({
     );
   }, [selectedArea]);
 
-  const tinted = useTintedBasemap(theme);
-  const mapStyle = styleFailed ? FALLBACK_STYLE : tinted;
+  const mapStyle = useTintedBasemap(theme);
 
   // The heat map goes under the place names, so a hot region does not bury
   // the labels that say where it is.
   const firstLabelLayer = useMemo(() => {
-    if (!mapStyle || typeof mapStyle === "string") return undefined;
-    return mapStyle.layers.find(
+    return mapStyle?.layers.find(
       (layer) => layer.type === "symbol" && /^(place|label)/.test(layer.id),
     )?.id;
   }, [mapStyle]);
@@ -433,14 +429,7 @@ export function OutageMap({
       onError={(event) => {
         // No map came of it: the constructor threw, which means no WebGL.
         // react-map-gl reports that here with no target.
-        if (!event.target) {
-          onUnavailable?.();
-          return;
-        }
-        // A tile-host failure should degrade to the blank style, not a blank page.
-        if (String(event.error?.message ?? "").includes("style")) {
-          setStyleFailed(true);
-        }
+        if (!event.target) onUnavailable?.();
       }}
       reuseMaps
       attributionControl={false}

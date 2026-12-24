@@ -63,7 +63,7 @@ describe("request", () => {
   });
 
   it("retries a dropped connection or a 5xx once, and never a 4xx", () => {
-    expect(shouldRetryQuery(0, new TypeError("Failed to fetch"))).toBe(true);
+    expect(shouldRetryQuery(0, new ApiError("no connection", 0))).toBe(true);
     expect(shouldRetryQuery(0, new ApiError("down", 503))).toBe(true);
     expect(shouldRetryQuery(1, new ApiError("down", 503))).toBe(false);
     expect(shouldRetryQuery(0, new ApiError("slow down", 429))).toBe(false);

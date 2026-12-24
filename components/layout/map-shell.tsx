@@ -27,6 +27,7 @@ import { NearbyPanel } from "@/components/layout/nearby-panel";
 import { OutagePreview } from "@/components/outage/outage-preview";
 import { SearchBar } from "@/components/search/search-bar";
 import { DemoBanner } from "./demo-banner";
+import { OfflineNote } from "./offline-note";
 import { NetworkAlerts } from "./network-alerts";
 import { LazySheet } from "./lazy-sheet";
 import {
@@ -43,7 +44,10 @@ import { useAppearance } from "@/lib/hooks/use-appearance";
 import { usePreferences } from "@/lib/hooks/use-preferences";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { useIsDesktop } from "@/lib/hooks/use-is-desktop";
+import { useNow } from "@/lib/hooks/use-now";
+import { useOnline } from "@/lib/hooks/use-online";
 import { useLazyPart } from "@/lib/lazy-part";
+import { knownBefore, rememberOutages, useLastOutages } from "@/lib/offline/last-outages";
 import { locationAllowed, rememberLocationUse } from "@/lib/location";
 
 // Asked for as soon as this file runs, not once the page has been drawn.
@@ -131,6 +135,7 @@ export function MapShell() {
   const { data: saved, isFetched: preferencesKnown } = usePreferences();
   const home = saved?.preferences.home ?? null;
   const approx = session?.approxLocation ?? null;
+  const last = useLastOutages();
 
   /**
    * Where the map opens, decided once.
@@ -153,6 +158,9 @@ export function MapShell() {
         setFlyTo({ latitude: home.latitude, longitude: home.longitude, zoom: PRECISE_ZOOM });
       } else if (approx && approx.country === "US") {
         setFlyTo({ latitude: approx.latitude, longitude: approx.longitude, zoom: 9 });
+      } else if (!session && last) {
+        // No connection: open where the saved outages are.
+        setFlyTo(last.view);
       }
     }
   }
@@ -226,6 +234,8 @@ export function MapShell() {
     // A failed fetch must not reach the list as an empty one: "no outages
     // reported nearby" is the one answer this app must never guess at.
     isError: outagesFailed,
+    isPlaceholderData: outagesFromBefore,
+    dataUpdatedAt: outagesAt,
     refetch: refetchOutages,
   } = useOutages(area);
 
@@ -236,14 +246,43 @@ export function MapShell() {
   const selectedProviderIds = useFilters((s) => s.providerIds);
   // While the next list loads the last one stays up; what was just filtered
   // out of it goes at once rather than when the new list arrives.
-  const outages = useMemo(() => {
-    const filters = {
+  const filters = useMemo(
+    () => ({
       serviceTypes: selectedServiceTypes,
       severities: selectedSeverities,
       providerIds: selectedProviderIds,
-    };
-    return loadedOutages.filter((outage) => matchesFilters(outage, filters));
-  }, [loadedOutages, selectedServiceTypes, selectedSeverities, selectedProviderIds]);
+    }),
+    [selectedServiceTypes, selectedSeverities, selectedProviderIds],
+  );
+  const current = useMemo(
+    () => loadedOutages.filter((outage) => matchesFilters(outage, filters)),
+    [loadedOutages, filters],
+  );
+
+  // Without a connection, what is on screen is old and says so. Either this
+  // very area was answered earlier, or the last list saved on this device is
+  // searched for it; the previous area's list is never passed off as this one's.
+  const online = useOnline();
+  const cutOff = !online || outagesFailed;
+  const answeredHere = loadedOutages !== NO_OUTAGES && !outagesFromBefore;
+  const now = useNow(60_000);
+  const known = useMemo(() => {
+    if (!cutOff) return null;
+    if (answeredHere) return { at: outagesAt, outages: current, covered: true };
+    return knownBefore(last, area, filters, now);
+  }, [cutOff, answeredHere, outagesAt, current, last, area, filters, now]);
+  const outages = cutOff ? (known?.outages ?? NO_OUTAGES) : current;
+
+  useEffect(() => {
+    if (!answeredHere || !outagesAnswered || !area) return;
+    rememberOutages({
+      at: outagesAt,
+      bounds: area,
+      view: { ...center, zoom },
+      filters,
+      outages: loadedOutages,
+    });
+  }, [answeredHere, outagesAnswered, outagesAt, area, center, zoom, filters, loadedOutages]);
   // Outages of a place go on the map; outages of a whole network have no place
   // and are listed as alerts instead.
   const { placed, networkAlerts } = useMemo(
@@ -487,7 +526,8 @@ export function MapShell() {
       advisories={advisories}
       loading={isFetching}
       answered={outagesAnswered}
-      failed={outagesFailed}
+      failed={cutOff}
+      asOf={known}
       onRetry={refetchOutages}
       center={reportCenter}
       expanded={listExpanded}
@@ -556,7 +596,11 @@ export function MapShell() {
           {(desktop || !hydrated) && listFor(true)}
         </aside>
 
-        <div className="relative min-w-0 flex-1" data-preview={preview ? "" : undefined}>
+        <div
+          className="relative min-w-0 flex-1"
+          data-preview={preview ? "" : undefined}
+          data-stale={cutOff ? "" : undefined}
+        >
           {OutageMap && (
             <OutageMap
               outages={placed}
@@ -636,7 +680,9 @@ export function MapShell() {
           >
             <div className="min-w-0 flex-1">
               {!picking &&
-                (coverageNote ? (
+                (cutOff ? (
+                  <OfflineNote offline={!online} at={known?.at ?? null} />
+                ) : coverageNote ? (
                   <CoverageNote />
                 ) : (
                   <NetworkAlerts

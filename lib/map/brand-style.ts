@@ -43,7 +43,7 @@ interface LayerLike {
   layout?: Record<string, unknown>;
 }
 
-const NIGHT_LAND = "#121212";
+export const NIGHT_LAND = "#121212";
 const NIGHT_HALO = "rgba(17, 17, 17, 0.92)";
 
 const DARK: Rule[] = [
@@ -101,7 +101,7 @@ const DARK: Rule[] = [
   },
 ];
 
-const DAY_LAND = "#f4f4f2";
+export const DAY_LAND = "#f4f4f2";
 const DAY_HALO = "rgba(250, 250, 250, 0.92)";
 
 const LIGHT: Rule[] = [

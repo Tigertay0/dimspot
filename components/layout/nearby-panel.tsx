@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { SERVICE_COVERAGE, SERVICE_META, SEVERITY_META, sourceLabel } from "@/lib/constants";
 import { haversineMeters } from "@/lib/geo";
-import { locationLabel, outageTitle, pluralize, timeAgo } from "@/lib/format";
+import { dayAndTime, locationLabel, outageTitle, pluralize, timeAgo } from "@/lib/format";
 import { nothingSelected, useFilters } from "@/lib/store/filters";
 import type { Advisory, Outage } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,7 @@ export function NearbyPanel({
   loading,
   answered,
   failed,
+  asOf,
   onRetry,
   center,
   expanded,
@@ -57,6 +58,8 @@ export function NearbyPanel({
   answered: boolean;
   /** The outage fetch failed, so this list is not an answer about the world. */
   failed: boolean;
+  /** The list is a saved one, from this time. Null when it is live, or when nothing is saved. */
+  asOf: { at: number; covered: boolean } | null;
   onRetry: () => void;
   center: { latitude: number; longitude: number } | null;
   expanded: boolean;
@@ -96,9 +99,11 @@ export function NearbyPanel({
     // A failed fetch says nothing about what is in view, so it never borrows
     // the "no outages" wording, or the reassuring tick next to it.
     if (failed) {
-      // A refetch that failed over data that did load: the list is real but
-      // old. Saying it could not load would be wrong in the other direction.
-      return outages.length > 0 ? "Outages may be out of date" : "Could not load outages";
+      if (!asOf) return "Could not load outages";
+      // Old, so the time is part of the sentence rather than a footnote to it.
+      const time = dayAndTime(new Date(asOf.at).toISOString());
+      if (active === 0) return asOf.covered ? `No ${kind}outages at ${time}` : "Nothing saved for this area";
+      return `${active.toLocaleString()} ${kind}outage${active === 1 ? "" : "s"} at ${time}`;
     }
     // Neither does a request still on its way.
     if (!answered) return "Loading outages";
@@ -137,7 +142,7 @@ export function NearbyPanel({
           {filteredOut ? (
             <FilteredState />
           ) : failed ? (
-            <FailedState onRetry={onRetry} loading={loading} />
+            <FailedState asOf={asOf} onRetry={onRetry} loading={loading} />
           ) : !answered ? (
             <LoadingState />
           ) : (
@@ -350,9 +355,11 @@ function FilteredState() {
  * whether their power is out gets told everything is fine.
  */
 function FailedState({
+  asOf,
   onRetry,
   loading,
 }: {
+  asOf: { covered: boolean } | null;
   onRetry: () => void;
   loading: boolean;
 }) {
@@ -366,8 +373,15 @@ function FailedState({
           <TriangleAlert className="h-5 w-5" />
         </span>
 
-        <p className="text-sm font-medium">Could not load outages</p>
+        <p className="text-sm font-medium">
+          {!asOf
+            ? "Could not load outages"
+            : asOf.covered
+              ? "None were known here then"
+              : "This area was not saved"}
+        </p>
         <p className="mt-1 max-w-xs text-sm text-muted-foreground">
+          {asOf && !asOf.covered && "Only the last area you looked at is kept on this device. "}
           This is a connection problem, not an all-clear. Check your connection
           and try again.
         </p>

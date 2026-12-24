@@ -1,3 +1,4 @@
+import { UpdatePrompt } from "@/components/layout/update-prompt";
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import { Toaster } from "@/components/ui/toaster";
 
@@ -7,6 +8,7 @@ export default function MapLayout({ children }: Readonly<{ children: React.React
     <QueryProvider>
       {children}
       <Toaster />
+      <UpdatePrompt />
     </QueryProvider>
   );
 }
