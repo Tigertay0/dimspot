@@ -4,7 +4,7 @@ import type { StyleSpecification } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { brandStyle } from "@/lib/map/brand-style";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
-import { basemapUrl } from "./basemap";
+import { BLANK_STYLE, basemapUrl } from "./basemap";
 
 type Theme = "light" | "dark";
 
@@ -47,17 +47,20 @@ export function preloadBasemap(theme: Theme) {
   fetchTinted(theme).catch(() => {});
 }
 
+/** How long to wait before asking for a style again after it failed. */
+const RETRY_MS = 30_000;
+
 /**
- * Returns the tinted style for `theme`, or the plain style URL if the style
- * cannot be fetched. `null` only before the very first answer, so the map is
- * created once with its final style (a style swap before MapLibre's `load`
- * stops `onLoad`). After that a theme switch keeps showing the previous style
- * until the new one arrives, so the map never unmounts and keeps its view; the
- * other theme is prefetched so a switch is usually instant.
+ * Returns the tinted style for `theme`, or a blank map in its land color while
+ * the style cannot be fetched. `null` only before the very first answer, so the
+ * map is created once with its final style (a style swap before MapLibre's
+ * `load` stops `onLoad`). After that a theme switch keeps showing the previous
+ * style until the new one arrives, so the map never unmounts and keeps its view;
+ * the other theme is prefetched so a switch is usually instant.
  */
-export function useTintedBasemap(theme: Theme): StyleSpecification | string | null {
+export function useTintedBasemap(theme: Theme): StyleSpecification | null {
   // Answers that arrived after mount, per theme; the module cache covers the rest.
-  const [loaded, setLoaded] = useState<Partial<Record<Theme, StyleSpecification | string>>>({});
+  const [loaded, setLoaded] = useState<Partial<Record<Theme, StyleSpecification>>>({});
   // Until hydration ends, `theme` is the server's default, not the saved choice:
   // waiting means the map is created with the style it will keep.
   const hydrated = useHydrated();
@@ -65,35 +68,34 @@ export function useTintedBasemap(theme: Theme): StyleSpecification | string | nu
   useEffect(() => {
     if (!hydrated) return;
     let gone = false;
-    const leave = () => {
-      gone = true;
-    };
-    const prefetchOther = () => {
-      const other = OTHER[theme];
-      if (!cache.has(other)) {
-        fetchTinted(other).catch((error: unknown) => {
-          console.debug("Could not prefetch the other basemap theme", error);
+    let retry: ReturnType<typeof setTimeout> | undefined;
+
+    const get = () => {
+      clearTimeout(retry);
+      fetchTinted(theme)
+        .then((tinted) => {
+          if (gone) return;
+          window.removeEventListener("online", get);
+          setLoaded((prev) => ({ ...prev, [theme]: tinted }));
+          fetchTinted(OTHER[theme]).catch((error: unknown) => {
+            console.debug("Could not prefetch the other basemap theme", error);
+          });
+        })
+        .catch((error: unknown) => {
+          if (gone) return;
+          console.warn("Could not load the basemap; outages show on a blank map", error);
+          setLoaded((prev) => ({ ...prev, [theme]: BLANK_STYLE[theme] }));
+          retry = setTimeout(get, RETRY_MS);
         });
-      }
     };
-    if (cache.has(theme)) {
-      prefetchOther();
-      return leave;
-    }
-    const url = basemapUrl(theme);
-    fetchTinted(theme)
-      .then((tinted) => {
-        if (gone) return;
-        setLoaded((prev) => ({ ...prev, [theme]: tinted }));
-        prefetchOther();
-      })
-      .catch((error: unknown) => {
-        if (gone) return;
-        // The untinted style still works; the map just keeps its greyscale look.
-        console.warn("Could not tint the basemap, using the plain style", error);
-        setLoaded((prev) => ({ ...prev, [theme]: url }));
-      });
-    return leave;
+
+    window.addEventListener("online", get);
+    get();
+    return () => {
+      gone = true;
+      clearTimeout(retry);
+      window.removeEventListener("online", get);
+    };
   }, [theme, hydrated]);
 
   if (!hydrated) return null;

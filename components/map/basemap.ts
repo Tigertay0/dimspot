@@ -1,4 +1,5 @@
 import type { StyleSpecification } from "maplibre-gl";
+import { DAY_LAND, NIGHT_LAND } from "@/lib/map/brand-style";
 
 /**
  * Basemap styles.
@@ -26,18 +27,19 @@ export function basemapUrl(theme: "light" | "dark"): string {
 }
 
 /**
- * A minimal offline style, used when the tile host cannot be reached. Markers,
- * clustering and every interaction still work against a blank canvas — the app
- * degrades to "no pretty backdrop" rather than to a broken page.
+ * An empty map in the land color, used when the tile host cannot be reached.
+ * Outages, clustering and every interaction still work on it: the app loses its
+ * backdrop, not the page.
  */
-export const FALLBACK_STYLE: StyleSpecification = {
-  version: 8,
-  sources: {},
-  layers: [
-    {
-      id: "background",
-      type: "background",
-      paint: { "background-color": "#9aa0a6" },
-    },
-  ],
+export const BLANK_STYLE: Record<"light" | "dark", StyleSpecification> = {
+  light: blank(DAY_LAND),
+  dark: blank(NIGHT_LAND),
 };
+
+function blank(color: string): StyleSpecification {
+  return {
+    version: 8,
+    sources: {},
+    layers: [{ id: "background", type: "background", paint: { "background-color": color } }],
+  };
+}

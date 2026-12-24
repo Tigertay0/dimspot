@@ -42,3 +42,12 @@
 .maplibregl-user-location-dot::before {
   background-color: #4c8dff;
 }
+
+/* No connection: the outages on the map are old, and its color goes quiet to
+   match the note above it. */
+.maplibregl-canvas-container {
+  transition: filter 400ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+[data-stale] .maplibregl-canvas-container {
+  filter: saturate(0.25);
+}
