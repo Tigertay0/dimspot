@@ -28,6 +28,7 @@ import {
   pluralize,
   timeAgo,
 } from "@/lib/format";
+import { ApiError } from "@/lib/request";
 import type { OutageDetail } from "@/lib/types";
 import {
   useAddComment,
@@ -37,6 +38,7 @@ import {
   useResolveOutage,
 } from "@/lib/hooks/use-outages";
 import { buildTimeline } from "@/lib/timeline";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -64,21 +66,27 @@ export function OutageDetailSheet({
   outageId: string | null;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { data: outage, isLoading, isError, refetch } = useOutageDetail(outageId);
-  const confirm = useConfirmOutage(outageId ?? "");
-  const resolve = useResolveOutage(outageId ?? "");
-  const addComment = useAddComment(outageId ?? "");
+  const { data: outage, isLoading, isFetching, error, refetch } = useOutageDetail(outageId);
+  const confirm = useConfirmOutage();
+  const resolve = useResolveOutage();
+  const addComment = useAddComment();
   const { toast } = useToast();
 
-  const [draft, setDraft] = useState("");
+  // One draft per outage: this sheet shows them all in turn, and a single
+  // draft carried an update typed about one street over to the next.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draft = (outageId && drafts[outageId]) || "";
+  const setDraft = (id: string, text: string) =>
+    setDrafts((current) => ({ ...current, [id]: text }));
 
   async function submitComment() {
+    const id = outageId;
     const text = draft.trim();
-    if (!text) return;
+    if (!id || !text) return;
 
     try {
-      await addComment.mutateAsync(text);
-      setDraft("");
+      await addComment.mutateAsync({ id, comment: text });
+      setDraft(id, "");
     } catch (error) {
       toast({
         variant: "destructive",
@@ -98,6 +106,8 @@ export function OutageDetailSheet({
       });
   }
 
+  // Gone is an answer; anything else that failed is a problem worth retrying.
+  const missing = error instanceof ApiError && error.status === 404;
   const isResolved = outage?.status === "resolved";
   const remaining = outage
     ? Math.max(0, VERIFICATION_THRESHOLD - outage.verificationCount)
@@ -116,6 +126,7 @@ export function OutageDetailSheet({
             {/* Radix requires a title on every dialog for screen readers, so
                 the loading state announces itself rather than opening silent. */}
             <SheetTitle className="sr-only">Loading outage details</SheetTitle>
+            <SheetDescription className="sr-only">Fetching what is known so far.</SheetDescription>
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
         ) : !outage ? (
@@ -123,16 +134,16 @@ export function OutageDetailSheet({
           // false and `outage` undefined, so the spinner above span on forever.
           <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
             <SheetTitle className="text-base">
-              {isError ? "Could not load this outage" : "Outage not found"}
+              {missing ? "Outage not found" : "Could not load this outage"}
             </SheetTitle>
             <SheetDescription className="max-w-xs">
-              {isError
-                ? "Something went wrong fetching the details."
-                : "It may have been removed since you last looked."}
+              {missing
+                ? "It may have been removed since you last looked."
+                : "This is a connection problem. Check your connection and try again."}
             </SheetDescription>
-            {isError && (
-              <Button variant="secondary" onClick={() => refetch()}>
-                <RefreshCw className="h-4 w-4" />
+            {!missing && (
+              <Button variant="secondary" onClick={() => refetch()} disabled={isFetching}>
+                <RefreshCw className={cn("h-4 w-4", isFetching && "animate-spin")} />
                 Try again
               </Button>
             )}
@@ -151,9 +162,9 @@ export function OutageDetailSheet({
                   <SheetTitle className="truncate">
                     {outageTitle(outage)}
                   </SheetTitle>
-                  <p className="mt-1 truncate text-[15px] text-muted-foreground">
+                  <SheetDescription className="mt-1 truncate text-[15px]">
                     {locationLabel(outage)}
-                  </p>
+                  </SheetDescription>
                 </div>
 
                 <SheetClose className="tap-target flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -221,9 +232,10 @@ export function OutageDetailSheet({
                     <Button
                       variant={outage.confirmedByMe ? "secondary" : "default"}
                       onClick={() =>
-                        confirm.mutate(!outage.confirmedByMe, {
-                          onError: toastFailure("Could not update your confirmation"),
-                        })
+                        confirm.mutate(
+                          { id: outage.id, confirmed: !outage.confirmedByMe },
+                          { onError: toastFailure("Could not update your confirmation") },
+                        )
                       }
                       disabled={confirm.isPending}
                       aria-pressed={outage.confirmedByMe}
@@ -238,9 +250,10 @@ export function OutageDetailSheet({
                     <Button
                       variant="outline"
                       onClick={() =>
-                        resolve.mutate(undefined, {
-                          onError: toastFailure("Could not record that it's back"),
-                        })
+                        resolve.mutate(
+                          { id: outage.id },
+                          { onError: toastFailure("Could not record that it's back") },
+                        )
                       }
                       disabled={resolve.isPending}
                       className="px-4"
@@ -283,7 +296,7 @@ export function OutageDetailSheet({
                   >
                     <input
                       value={draft}
-                      onChange={(event) => setDraft(event.target.value)}
+                      onChange={(event) => setDraft(outage.id, event.target.value)}
                       placeholder="Add an update…"
                       maxLength={500}
                       aria-label="Add an update"
@@ -353,7 +366,8 @@ export function OutageDetailSheet({
  */
 function Facts({ outage }: { outage: OutageDetail }) {
   const isResolved = outage.status === "resolved";
-  const area = useOutageArea(outage.id).data;
+  // A network-wide outage has no area; asking for one was a 404 every time.
+  const area = useOutageArea(outage.scope === "national" ? null : outage.id).data;
 
   const facts: Array<{ label: string; value: string; mono?: boolean }> = [
     isResolved

@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { SERVICE_TYPES, SEVERITIES } from "@/lib/types";
-import type { ServiceType, Severity } from "@/lib/types";
+import type { Outage, ServiceType, Severity } from "@/lib/types";
 
 /**
  * Filter state (PRD section 4.2).
@@ -16,7 +16,10 @@ import type { ServiceType, Severity } from "@/lib/types";
 interface FilterState {
   serviceTypes: ServiceType[];
   severities: Severity[];
-  /** Empty means "all providers", which keeps new providers visible by default. */
+  /**
+   * Empty means "all providers", which keeps new providers visible by default.
+   * [NO_PROVIDERS] means none; see toggleProviders.
+   */
   providerIds: string[];
   /** Hours of recently-resolved outages to keep on the map. 0 hides them. */
   resolvedHours: number;
@@ -29,11 +32,10 @@ interface FilterState {
   setServiceTypes: (types: ServiceType[]) => void;
   toggleSeverity: (severity: Severity) => void;
   setSeverities: (severities: Severity[]) => void;
-  toggleProvider: (id: string) => void;
   setProviders: (ids: string[]) => void;
   setResolvedHours: (hours: number) => void;
   setShowAdvisories: (show: boolean) => void;
-  selectAll: (allProviderIds: string[]) => void;
+  selectAll: () => void;
   deselectAll: () => void;
   hydrateFromServer: (partial: {
     serviceTypes?: ServiceType[];
@@ -46,6 +48,59 @@ function toggle<T>(list: T[], value: T): T[] {
   return list.includes(value)
     ? list.filter((v) => v !== value)
     : [...list, value];
+}
+
+/** Stands for "no provider at all": an empty list already means "all of them". */
+export const NO_PROVIDERS = "none";
+
+/**
+ * Tick or untick `ids` in the provider list, given every provider there is.
+ *
+ * The stored list has two ends that an ordinary list cannot tell apart, so both
+ * are normalized here: everything ticked goes back to the empty "all" (a full
+ * list would hide providers added later, and count as an active filter), and
+ * nothing ticked is NO_PROVIDERS rather than an empty list, which would tick
+ * everything again.
+ *
+ * Several ids act as one group: if any of them is ticked they all come off.
+ */
+export function toggleProviders(current: string[], ids: string[], all: string[]): string[] {
+  const selected = new Set(current.length === 0 ? all : current.filter((id) => all.includes(id)));
+  const anySelected = ids.some((id) => selected.has(id));
+  for (const id of ids) {
+    if (anySelected) selected.delete(id);
+    else selected.add(id);
+  }
+
+  if (selected.size === 0) return [NO_PROVIDERS];
+  if (all.every((id) => selected.has(id))) return [];
+  return all.filter((id) => selected.has(id));
+}
+
+type Selection = Pick<FilterState, "serviceTypes" | "severities" | "providerIds">;
+
+/** True when some dimension has everything switched off, so nothing can match. */
+export function nothingSelected({ serviceTypes, severities, providerIds }: Selection): boolean {
+  return (
+    serviceTypes.length === 0 || severities.length === 0 || providerIds.includes(NO_PROVIDERS)
+  );
+}
+
+/**
+ * The server's filter, applied again in the browser. While a new list loads the
+ * old one stays on screen, and without this it kept showing outages the person
+ * had just filtered out.
+ */
+export function matchesFilters(
+  outage: Pick<Outage, "serviceType" | "severity" | "providerId">,
+  { serviceTypes, severities, providerIds }: Selection,
+): boolean {
+  return (
+    serviceTypes.includes(outage.serviceType) &&
+    severities.includes(outage.severity) &&
+    (providerIds.length === 0 ||
+      (outage.providerId !== null && providerIds.includes(outage.providerId)))
+  );
 }
 
 export const useFilters = create<FilterState>()(
@@ -66,9 +121,6 @@ export const useFilters = create<FilterState>()(
         set((s) => ({ severities: toggle(s.severities, severity) })),
 
       setSeverities: (severities) => set({ severities }),
-
-      toggleProvider: (id) =>
-        set((s) => ({ providerIds: toggle(s.providerIds, id) })),
 
       setProviders: (ids) => set({ providerIds: ids }),
 
@@ -114,6 +166,9 @@ export const useFilters = create<FilterState>()(
         }
         if (state.severities.length === 0) {
           state.setSeverities([...SEVERITIES]);
+        }
+        if (state.providerIds.includes(NO_PROVIDERS)) {
+          state.setProviders([]);
         }
       },
     },

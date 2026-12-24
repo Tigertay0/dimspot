@@ -147,6 +147,7 @@ export function ClusterMarker({
   );
 
   const label = customers > 0 ? shortCount(customers) : `${count} reports`;
+  const kind = reports === count ? "neighbor reports" : "outages";
   // All neighbors' reports: the report violet and the people icon, as for one.
   const allReports = reports === count;
   const surface = allReports
@@ -163,9 +164,13 @@ export function ClusterMarker({
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground",
         "focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-full",
       )}
-      aria-label={`${count} ${allReports ? "neighbor reports" : "outages"} here${
-        customers > 0 ? `, ${customers.toLocaleString("en-US")} customers out` : ""
-      }. Zoom in to see them.`}
+      // Starts with the words on the marker, so asking for it by what it says
+      // works with voice control.
+      aria-label={
+        customers > 0
+          ? `${label} customers out, ${count} ${kind}. Zoom in to see them.`
+          : `${label} here${reports === count ? " from neighbors" : ""}. Zoom in to see them.`
+      }
     >
       {/* The pill behind: offset down and right, so the edge reads as a stack. */}
       <span

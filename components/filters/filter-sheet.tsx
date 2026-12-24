@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { ChevronDown, Search, X } from "lucide-react";
 import { SERVICE_META, SEVERITY_META } from "@/lib/constants";
 import { useProviders } from "@/lib/hooks/use-outages";
-import { useFilters } from "@/lib/store/filters";
+import { toggleProviders, useFilters } from "@/lib/store/filters";
 import { SERVICE_TYPES, SEVERITIES } from "@/lib/types";
 import type { Provider, ServiceType } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
@@ -44,7 +44,6 @@ export function FilterSheet({
   const providerIds = useFilters((s) => s.providerIds);
   const resolvedHours = useFilters((s) => s.resolvedHours);
   const toggleSeverity = useFilters((s) => s.toggleSeverity);
-  const toggleProvider = useFilters((s) => s.toggleProvider);
   const setProviders = useFilters((s) => s.setProviders);
   const setResolvedHours = useFilters((s) => s.setResolvedHours);
   const showAdvisories = useFilters((s) => s.showAdvisories);
@@ -68,24 +67,13 @@ export function FilterSheet({
   const [openGroups, setOpenGroups] = useState<ServiceType[]>([]);
   const needle = providerQuery.trim().toLowerCase();
 
-  /** Selecting every provider in a group is the same as clearing that group. */
-  function toggleGroup(type: ServiceType) {
-    const group = byService.get(type) ?? [];
-    const ids = group.map((p) => p.id);
-    const anySelected = ids.some((id) => providerIds.includes(id));
-
-    setProviders(
-      anySelected
-        ? providerIds.filter((id) => !ids.includes(id))
-        : [...providerIds, ...ids],
-    );
-  }
+  const everyId = useMemo(() => providers.map((p) => p.id), [providers]);
+  const toggleIds = (ids: string[]) => setProviders(toggleProviders(providerIds, ids, everyId));
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="bottom"
-        
       >
         <SheetHeader>
           <SheetTitle>Filters</SheetTitle>
@@ -234,17 +222,7 @@ export function FilterSheet({
                               ? false
                               : "indeterminate"
                         }
-                        onCheckedChange={() => {
-                          // Leaving "all" means materialising the list first.
-                          if (allSelected) {
-                            const ids = new Set(group.map((p) => p.id));
-                            setProviders(
-                              providers.map((p) => p.id).filter((id) => !ids.has(id)),
-                            );
-                          } else {
-                            toggleGroup(type);
-                          }
-                        }}
+                        onCheckedChange={() => toggleIds(group.map((p) => p.id))}
                       />
                       <button
                         type="button"
@@ -282,19 +260,7 @@ export function FilterSheet({
                               <Label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-accent">
                                 <Checkbox
                                   checked={checked}
-                                  onCheckedChange={() => {
-                                    // Leaving "all" means materialising the list
-                                    // first, minus the one just unchecked.
-                                    if (allSelected) {
-                                      setProviders(
-                                        providers
-                                          .map((p) => p.id)
-                                          .filter((id) => id !== provider.id),
-                                      );
-                                    } else {
-                                      toggleProvider(provider.id);
-                                    }
-                                  }}
+                                  onCheckedChange={() => toggleIds([provider.id])}
                                 />
                                 <span className="text-sm font-normal leading-snug">
                                   {provider.name}
@@ -318,7 +284,7 @@ export function FilterSheet({
         <SheetFooter className="flex-row gap-2">
           <Button
             variant="ghost"
-            onClick={() => selectAll(providers.map((p) => p.id))}
+            onClick={selectAll}
             className="px-4"
           >
             Reset

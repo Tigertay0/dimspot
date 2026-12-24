@@ -3,9 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { House, Minus, Navigation, Plus } from "lucide-react";
-import { DEFAULT_VIEW, PRECISE_ZOOM } from "@/lib/constants";
-import { useAdvisories, useOutageArea, useOutages, useSession } from "@/lib/hooks/use-outages";
-import { activeFilterCount, useFilters } from "@/lib/store/filters";
+import { DEFAULT_VIEW, HOME_BOUNDS, PRECISE_ZOOM } from "@/lib/constants";
+import {
+  useAdvisories,
+  useOutageArea,
+  useOutageDetail,
+  useOutages,
+  useSession,
+} from "@/lib/hooks/use-outages";
+import { boundsAround } from "@/lib/geo";
+import { activeFilterCount, matchesFilters, useFilters } from "@/lib/store/filters";
 import type { Advisory, BoundingBox, GeocodeResult, Outage } from "@/lib/types";
 import Link from "next/link";
 import { BrandMark } from "@/components/brand-mark";
@@ -31,6 +38,16 @@ import { usePreferences } from "@/lib/hooks/use-preferences";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
 import { useIsDesktop } from "@/lib/hooks/use-is-desktop";
 import { locationAllowed, rememberLocationUse } from "@/lib/location";
+
+/** Stable identity: a new empty list each render would rebuild the marker index. */
+const NO_OUTAGES: Outage[] = [];
+const NO_ADVISORIES: Advisory[] = [];
+
+/** How close a link to one outage opens: its neighborhood and what is around it. */
+const LINKED_ZOOM = 12;
+
+const [WEST, SOUTH, EAST, NORTH] = HOME_BOUNDS;
+const COUNTRY_BOUNDS: BoundingBox = { minLng: WEST, minLat: SOUTH, maxLng: EAST, maxLat: NORTH };
 
 /**
  * The application shell.
@@ -112,7 +129,8 @@ export function MapShell() {
   // Decided while rendering, as the report sheet does for its reset: an
   // effect would paint the country view first and then set state from it.
   const [opened, setOpened] = useState(false);
-  const [deepLinked] = useState(() => selectedId !== null);
+  const [deepLinkId] = useState(selectedId);
+  const deepLinked = deepLinkId !== null;
   if (!opened && (home || (sessionKnown && preferencesKnown))) {
     setOpened(true);
     if (!deepLinked) {
@@ -124,7 +142,32 @@ export function MapShell() {
     }
   }
 
+  // A link to an outage opens the map on that outage. Reading it from the list
+  // is not enough: a saved filter can leave it out, and the map then stayed on
+  // the whole country behind the open sheet.
+  const { data: linked } = useOutageDetail(deepLinkId);
+  const [linkShown, setLinkShown] = useState(false);
+  if (linked && !linkShown) {
+    setLinkShown(true);
+    if (linked.scope !== "national") {
+      setFlyTo({
+        latitude: linked.latitude,
+        longitude: linked.longitude,
+        zoom: Math.max(zoom, LINKED_ZOOM),
+      });
+    }
+  }
+
   const [mapReady, setMapReady] = useState(false);
+  // No WebGL means no map, but the list, search and reporting do not need one:
+  // the area to list is then taken from the last place asked for.
+  const [mapUnavailable, setMapUnavailable] = useState(false);
+  const area = useMemo(
+    () => (mapUnavailable ? (flyTo ? boundsAround(flyTo) : COUNTRY_BOUNDS) : bounds),
+    [mapUnavailable, flyTo, bounds],
+  );
+  const reportCenter = mapUnavailable && flyTo ? flyTo : center;
+  const reportZoom = mapUnavailable && flyTo ? flyTo.zoom : zoom;
   // The next location failure came from the app, not a button: say nothing.
   const quietLocate = useRef(false);
   const autoLocate = opened && mapReady && !deepLinked && !home;
@@ -149,13 +192,30 @@ export function MapShell() {
     zoomRef.current = zoom;
   }, [zoom]);
   const {
-    data: outages = [],
+    data: loadedOutages = NO_OUTAGES,
     isFetching,
+    isSuccess: outagesAnswered,
     // A failed fetch must not reach the list as an empty one: "no outages
     // reported nearby" is the one answer this app must never guess at.
     isError: outagesFailed,
     refetch: refetchOutages,
-  } = useOutages(bounds);
+  } = useOutages(area);
+
+  // Selected field by field. A selector returning a new object every call has
+  // no stable identity, which makes useSyncExternalStore re-render forever.
+  const selectedServiceTypes = useFilters((s) => s.serviceTypes);
+  const selectedSeverities = useFilters((s) => s.severities);
+  const selectedProviderIds = useFilters((s) => s.providerIds);
+  // While the next list loads the last one stays up; what was just filtered
+  // out of it goes at once rather than when the new list arrives.
+  const outages = useMemo(() => {
+    const filters = {
+      serviceTypes: selectedServiceTypes,
+      severities: selectedSeverities,
+      providerIds: selectedProviderIds,
+    };
+    return loadedOutages.filter((outage) => matchesFilters(outage, filters));
+  }, [loadedOutages, selectedServiceTypes, selectedSeverities, selectedProviderIds]);
   // Outages of a place go on the map; outages of a whole network have no place
   // and are listed as alerts instead.
   const { placed, networkAlerts } = useMemo(
@@ -166,13 +226,8 @@ export function MapShell() {
     [outages],
   );
   const showAdvisories = useFilters((s) => s.showAdvisories);
-  const { data: advisories = [] } = useAdvisories(bounds, showAdvisories);
-
-  // Selected field by field. A selector returning a new object every call has
-  // no stable identity, which makes useSyncExternalStore re-render forever.
-  const selectedServiceTypes = useFilters((s) => s.serviceTypes);
-  const selectedSeverities = useFilters((s) => s.severities);
-  const selectedProviderIds = useFilters((s) => s.providerIds);
+  const { data: loadedAdvisories = NO_ADVISORIES } = useAdvisories(area, showAdvisories);
+  const advisories = showAdvisories ? loadedAdvisories : NO_ADVISORIES;
 
   const filterCount = activeFilterCount({
     severities: selectedSeverities,
@@ -231,13 +286,14 @@ export function MapShell() {
   }, [toast, queryClient]);
 
   const handleBoundsChange = useCallback(
-    (next: BoundingBox, nextZoom: number) => {
+    (
+      next: BoundingBox,
+      nextZoom: number,
+      nextCenter: { latitude: number; longitude: number },
+    ) => {
       setBounds(next);
       setZoom(nextZoom);
-      setCenter({
-        latitude: (next.minLat + next.maxLat) / 2,
-        longitude: (next.minLng + next.maxLng) / 2,
-      });
+      setCenter(nextCenter);
     },
     [],
   );
@@ -246,7 +302,23 @@ export function MapShell() {
   // opens the full sheet.
   const [previewId, setPreviewId] = useState<string | null>(null);
 
+  // The position a report asked for. Bumped by anything that overtakes it, so
+  // an answer that arrives late cannot pull the map away from where the person
+  // has since put it, or from a spot they already confirmed.
+  const reportFix = useRef(0);
+  const dropReportFix = useCallback(() => {
+    reportFix.current += 1;
+  }, []);
+  const handlePicking = useCallback(
+    (next: boolean) => {
+      setPicking(next);
+      if (!next) dropReportFix();
+    },
+    [dropReportFix],
+  );
+
   const handlePick = useCallback((result: GeocodeResult) => {
+    reportFix.current += 1;
     setFlyTo({
       latitude: result.latitude,
       longitude: result.longitude,
@@ -256,11 +328,6 @@ export function MapShell() {
       result.zoom >= 14 ? { latitude: result.latitude, longitude: result.longitude } : null,
     );
     setPreviewId(null);
-  }, []);
-
-  const handleLocate = useCallback(() => {
-    quietLocate.current = false;
-    mapControls.current?.locate();
   }, []);
 
   const handleLocated = useCallback(() => {
@@ -296,9 +363,12 @@ export function MapShell() {
         return;
       }
       if (!navigator.geolocation) return;
+      reportFix.current += 1;
+      const fix = reportFix.current;
       navigator.geolocation.getCurrentPosition(
         (position) => {
           rememberLocationUse(true);
+          if (fix !== reportFix.current) return;
           setFlyTo({
             latitude: position.coords.latitude,
             longitude: position.coords.longitude,
@@ -309,11 +379,11 @@ export function MapShell() {
           if (error.code === error.PERMISSION_DENIED) rememberLocationUse(false);
           // Pressed the button: say why nothing moved. Opening the step: the
           // step itself already asks them to zoom in.
-          if (always) {
+          if (always && fix === reportFix.current) {
             toast({
               variant: "destructive",
               title: "Location unavailable",
-              description: "Move the map to the spot, or search for the address.",
+              description: "Search for the address instead.",
             });
           }
         },
@@ -322,6 +392,11 @@ export function MapShell() {
     },
     [home, toast],
   );
+  const handleLocate = useCallback(() => {
+    quietLocate.current = false;
+    if (mapUnavailable) locateForReport(true);
+    else mapControls.current?.locate();
+  }, [mapUnavailable, locateForReport]);
   const placeReportPin = useCallback(() => locateForReport(false), [locateForReport]);
   const locateReportPin = useCallback(() => locateForReport(true), [locateForReport]);
 
@@ -338,18 +413,10 @@ export function MapShell() {
   const preview = previewId ? (placed.find((o) => o.id === previewId) ?? null) : null;
 
   // The tapped (phone) or opened outage, drawn as an area on the map, but
-  // only while that outage is itself on the map. The filters are checked here
-  // as well as by the server, so switching to another outage type clears the
-  // area at once rather than when the new list arrives.
+  // only while that outage is itself on the map.
   const highlightId = previewId ?? selectedId;
   const highlighted = highlightId ? (placed.find((o) => o.id === highlightId) ?? null) : null;
-  const highlightShown =
-    highlighted !== null &&
-    selectedServiceTypes.includes(highlighted.serviceType) &&
-    selectedSeverities.includes(highlighted.severity) &&
-    (selectedProviderIds.length === 0 ||
-      (highlighted.providerId !== null && selectedProviderIds.includes(highlighted.providerId)));
-  const { data: selectedArea } = useOutageArea(highlightShown ? highlighted.id : null);
+  const { data: selectedArea } = useOutageArea(highlighted?.id ?? null);
 
   // Changing what the map shows puts away the card for the tapped outage: it
   // belonged to the old view. An opened outage stays open in its sheet.
@@ -369,16 +436,30 @@ export function MapShell() {
 
   const openReport = useCallback(() => setReportOpen(true), []);
 
+  // Keep the address in step with the open outage, so it can be copied, and so
+  // a refresh neither reopens one that was closed nor starts a second report.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const before = params.toString();
+    params.delete("action");
+    if (selectedId) params.set("outage", selectedId);
+    else params.delete("outage");
+    const query = params.toString();
+    if (query === before) return;
+    window.history.replaceState({}, "", window.location.pathname + (query ? `?${query}` : ""));
+  }, [selectedId]);
+
   const list = (
     <NearbyPanel
       docked={desktop}
       outages={placed}
       networkAlerts={networkAlerts}
-      advisories={showAdvisories ? advisories : []}
+      advisories={advisories}
       loading={isFetching}
+      answered={outagesAnswered}
       failed={outagesFailed}
       onRetry={refetchOutages}
-      center={center}
+      center={reportCenter}
       expanded={listExpanded}
       onExpandedChange={setListExpanded}
       onSelect={handleSelect}
@@ -448,7 +529,7 @@ export function MapShell() {
         <div className="relative min-w-0 flex-1" data-preview={preview ? "" : undefined}>
           <OutageMap
             outages={placed}
-            advisories={showAdvisories ? advisories : []}
+            advisories={advisories}
             onSelectAdvisory={setSelectedAdvisory}
             selectedId={previewId ?? selectedId}
             onSelect={desktop ? handleSelect : handleMarker}
@@ -467,16 +548,28 @@ export function MapShell() {
             onLocateError={handleLocateError}
             onLocated={handleLocated}
             onReady={() => setMapReady(true)}
+            onUnavailable={() => setMapUnavailable(true)}
+            onUserMove={dropReportFix}
             searchPin={searchPin}
             selectedArea={selectedArea ?? null}
           />
+
+          {mapUnavailable && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-secondary px-8 pb-32 text-center lg:pb-0">
+              <p className="text-base font-semibold">The map can&apos;t be drawn here</p>
+              <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+                This browser has WebGL turned off. The outage list, search and reporting still
+                work: search for a place to see what is out there.
+              </p>
+            </div>
+          )}
 
           {/* The pin for report mode, fixed over the map's centre so the user
               aims by moving the map. On a phone the map is padded by the
               sheet's height while picking (outage-map.tsx), so its centre is
               the middle of the part still showing; the pin is raised by half
               of that to sit on it. Beside the docked sheet nothing is covered. */}
-          {picking && (
+          {picking && !mapUnavailable && (
             <div
               aria-hidden
               className="pointer-events-none absolute left-1/2 top-[calc(50%-min(140px,25%))] z-10 -translate-x-1/2 -translate-y-full drop-shadow-[0_4px_6px_rgba(0,0,0,0.3)] lg:top-1/2"
@@ -591,11 +684,12 @@ export function MapShell() {
       <ReportSheet
         open={reportOpen}
         onOpenChange={setReportOpen}
-        pickedLocation={center}
-        mapZoom={zoom}
+        pickedLocation={reportCenter}
+        mapZoom={reportZoom}
+        mapUnavailable={mapUnavailable}
         onPlacePin={placeReportPin}
         onLocate={locateReportPin}
-        onRequestPicking={setPicking}
+        onRequestPicking={handlePicking}
         onReported={setSelectedId}
       />
 

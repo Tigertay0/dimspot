@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, MapPin, Navigation } from "lucide-react";
 import { shortAddress } from "@/lib/format";
+import { placeAt, type PlaceLookup, type Point } from "@/lib/report-pin";
 import { stateCode } from "@/lib/us-states";
 import { cn } from "@/lib/utils";
 import { SERVICE_META, SEVERITY_META } from "@/lib/constants";
@@ -43,6 +44,7 @@ export function ReportSheet({
   onOpenChange,
   pickedLocation,
   mapZoom,
+  mapUnavailable = false,
   onPlacePin,
   onLocate,
   onRequestPicking,
@@ -51,9 +53,11 @@ export function ReportSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Live map centre while the user is positioning the pin. */
-  pickedLocation: { latitude: number; longitude: number } | null;
+  pickedLocation: Point | null;
   /** How close the map is: a pin placed from country zoom is a guess. */
   mapZoom: number;
+  /** There is no map to drag, so the spot comes from the search box. */
+  mapUnavailable?: boolean;
   /** The "where" step opened: move the map to the reporter if it is far out. */
   onPlacePin: () => void;
   /** "Use my location" on the "where" step. */
@@ -75,8 +79,10 @@ export function ReportSheet({
   const [providerId, setProviderId] = useState<string | null>(null);
   const [severity, setSeverity] = useState<Severity | null>(null);
   const [description, setDescription] = useState("");
-  const [resolvedPlace, setPlace] = useState<GeocodeResult | null>(null);
-  const [resolvingPlace, setResolvingPlace] = useState(false);
+  const [lookup, setLookup] = useState<PlaceLookup | null>(null);
+  // The spot as it was when "Next" left the map step. From then on the report
+  // is about this point, whatever the map does behind the sheet.
+  const [confirmedSpot, setConfirmedSpot] = useState<Point | null>(null);
 
   const providerOptions = useMemo(
     () => providers.filter((p) => p.serviceType === serviceType),
@@ -95,7 +101,8 @@ export function ReportSheet({
       setProviderId(null);
       setSeverity(null);
       setDescription("");
-      setPlace(null);
+      setLookup(null);
+      setConfirmedSpot(null);
     }
   }
 
@@ -107,15 +114,19 @@ export function ReportSheet({
 
   // Zoomed out past a neighbourhood, the middle of the map is nobody's
   // address: no lookup, no provider guess from it, and no moving on.
-  const tooFar = mapZoom < PIN_MIN_ZOOM;
+  const tooFar = confirmedSpot === null && mapZoom < PIN_MIN_ZOOM;
+  const spot = confirmedSpot ?? pickedLocation;
+  // undefined until the lookup for exactly this spot has answered.
+  const placeHere = tooFar ? null : placeAt(lookup, spot);
 
   // Reverse-geocode once the pin settles, so the confirmation screen can name a
   // street rather than showing raw coordinates. It starts on the first step,
   // not the second: the state it returns is what lets the provider list lead
-  // with the companies that serve this spot.
-  const locating = open && step !== "severity" && !tooFar;
+  // with the companies that serve this spot. It keeps going on the last step
+  // too, for someone who pressed Next before the address came back.
+  const locating = open && !tooFar && placeHere === undefined;
   useEffect(() => {
-    if (!locating || !pickedLocation) return;
+    if (!locating || !spot) return;
 
     // Dragging the pin again supersedes this lookup. Clearing the timer alone
     // left an in-flight request running, and whichever reply landed last won —
@@ -124,21 +135,18 @@ export function ReportSheet({
     const controller = new AbortController();
 
     const timer = setTimeout(async () => {
-      setResolvingPlace(true);
       try {
         const response = await fetch(
-          `/api/geocode?lat=${pickedLocation.latitude}&lng=${pickedLocation.longitude}`,
+          `/api/geocode?lat=${spot.latitude}&lng=${spot.longitude}`,
           { signal: controller.signal },
         );
         const body = (await response.json()) as { results: GeocodeResult[] };
-        setPlace(body.results[0] ?? null);
+        if (!controller.signal.aborted) {
+          setLookup({ at: spot, place: body.results?.[0] ?? null });
+        }
       } catch {
-        // An abort is a newer lookup taking over, not a failure: leave both the
-        // place and the spinner to the request that replaced this one.
-        if (controller.signal.aborted) return;
-        setPlace(null);
-      } finally {
-        if (!controller.signal.aborted) setResolvingPlace(false);
+        // An abort is a newer lookup taking over, not a failure.
+        if (!controller.signal.aborted) setLookup({ at: spot, place: null });
       }
     }, 600);
 
@@ -146,32 +154,33 @@ export function ReportSheet({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [locating, pickedLocation]);
+  }, [locating, spot]);
 
   const stepIndex = STEP_ORDER.indexOf(step);
-  // A lookup from before the map was zoomed out describes somewhere else.
-  const place = tooFar ? null : resolvedPlace;
+  // Which state it is barely changes while the pin is dragged down a street, so
+  // the provider list may use the last answer; the report itself may not.
+  const nearbyState = tooFar ? null : (lookup?.place?.state ?? null);
 
   const canAdvance =
     (step === "service" && serviceType !== null) ||
-    (step === "location" && pickedLocation !== null && !tooFar) ||
+    (step === "location" && spot !== null && !tooFar) ||
     (step === "severity" && severity !== null);
 
   async function submit() {
-    if (!serviceType || !severity || !pickedLocation) return;
+    if (!serviceType || !severity || !spot) return;
 
     try {
       const { outage, merged } = await createOutage.mutateAsync({
         providerId,
         serviceType,
         severity,
-        latitude: pickedLocation.latitude,
-        longitude: pickedLocation.longitude,
+        latitude: spot.latitude,
+        longitude: spot.longitude,
         description: description.trim() || null,
-        address: place ? shortAddress(place.label) : null,
-        city: place?.city ?? null,
-        state: place?.state ?? null,
-        zipCode: place?.zipCode ?? null,
+        address: placeHere ? shortAddress(placeHere.label) : null,
+        city: placeHere?.city ?? null,
+        state: placeHere?.state ?? null,
+        zipCode: placeHere?.zipCode ?? null,
       });
 
       toast(
@@ -228,6 +237,7 @@ export function ReportSheet({
           <div
             className="mt-4 flex gap-1.5"
             role="progressbar"
+            aria-label="Report progress"
             aria-valuenow={stepIndex + 1}
             aria-valuemin={1}
             aria-valuemax={STEP_ORDER.length}
@@ -303,7 +313,7 @@ export function ReportSheet({
                   providers={providerOptions}
                   // The pin's state once the address resolves; the saved
                   // home's until then, which is usually the same place.
-                  stateCode={stateCode(place?.state) ?? homeState}
+                  stateCode={stateCode(nearbyState) ?? homeState}
                   value={providerId}
                   onChange={setProviderId}
                   preferred={
@@ -326,21 +336,23 @@ export function ReportSheet({
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px] font-semibold">
                     {tooFar ? (
-                      "Zoom in to your street"
-                    ) : resolvingPlace ? (
+                      mapUnavailable ? "Search for your address" : "Zoom in to your street"
+                    ) : placeHere ? (
+                      shortAddress(placeHere.label)
+                    ) : spot && placeHere === undefined ? (
                       <span className="font-normal text-muted-foreground">Finding address…</span>
-                    ) : place ? (
-                      shortAddress(place.label)
-                    ) : pickedLocation ? (
+                    ) : spot ? (
                       <span className="tabular-nums">
-                        {pickedLocation.latitude.toFixed(4)}, {pickedLocation.longitude.toFixed(4)}
+                        {spot.latitude.toFixed(4)}, {spot.longitude.toFixed(4)}
                       </span>
                     ) : (
                       "Move the map to set a location"
                     )}
                   </p>
                   <p className="mt-0.5 text-sm text-muted-foreground">
-                    {tooFar
+                    {mapUnavailable
+                      ? "Use the search box at the top, or your location."
+                      : tooFar
                       ? "The pin has to sit on the place that is out."
                       : "Drag the map until the pin sits on the spot."}
                   </p>
@@ -417,6 +429,7 @@ export function ReportSheet({
           <Button
             variant="ghost"
             onClick={() => {
+              setConfirmedSpot(null);
               if (stepIndex === 0) onOpenChange(false);
               else setStep(STEP_ORDER[stepIndex - 1]);
             }}
@@ -437,7 +450,10 @@ export function ReportSheet({
             </Button>
           ) : (
             <Button
-              onClick={() => setStep(STEP_ORDER[stepIndex + 1])}
+              onClick={() => {
+                if (step === "location") setConfirmedSpot(spot);
+                setStep(STEP_ORDER[stepIndex + 1]);
+              }}
               disabled={!canAdvance}
               className="flex-1"
             >

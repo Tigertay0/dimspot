@@ -43,6 +43,23 @@ export const WORLD_BOUNDS: BoundingBox = {
   maxLat: 90,
 };
 
+/** Roughly the box a map `zoom` levels in would show around a point. */
+export function boundsAround(view: {
+  latitude: number;
+  longitude: number;
+  zoom: number;
+}): BoundingBox {
+  // One 512px tile spans 360 degrees at zoom 0; the box is about two tiles wide.
+  const lngSpan = Math.min(180, 360 / 2 ** view.zoom);
+  const latSpan = lngSpan * Math.max(0.1, Math.cos((view.latitude * Math.PI) / 180));
+  return {
+    minLat: Math.max(-90, view.latitude - latSpan),
+    maxLat: Math.min(90, view.latitude + latSpan),
+    minLng: view.longitude - lngSpan,
+    maxLng: view.longitude + lngSpan,
+  };
+}
+
 const mod360 = (n: number) => ((n % 360) + 360) % 360;
 
 /**
