@@ -7,6 +7,7 @@
 
 import Map from "react-map-gl/maplibre";
 import "@/components/map/maplibre-worker";
+import "maplibre-gl/dist/maplibre-gl.css";
 import { basemapUrl } from "@/components/map/basemap";
 
 export default function MiniMap({ latitude, longitude }: { latitude: number; longitude: number }) {

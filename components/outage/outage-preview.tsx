@@ -1,7 +1,7 @@
 "use client";
 
 import { Users, X } from "lucide-react";
-import { areaNote } from "@/components/map/area-layer";
+import { areaNote } from "@/lib/map/area-note";
 import { locationLabel, neighborsLabel, outageDuration, outageTitle, timeAgo } from "@/lib/format";
 import { useOutageArea } from "@/lib/hooks/use-outages";
 import type { Outage } from "@/lib/types";

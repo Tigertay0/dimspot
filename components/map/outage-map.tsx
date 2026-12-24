@@ -20,6 +20,7 @@ import Map, {
   type ViewStateChangeEvent,
 } from "react-map-gl/maplibre";
 import "./maplibre-worker";
+import "./map.css";
 import { DEFAULT_VIEW, HOME_BOUNDS, MARKER_ZOOM, PRECISE_ZOOM } from "@/lib/constants";
 import { triggersToFollow, type LocateState } from "@/lib/map/locate";
 import { useNow } from "@/lib/hooks/use-now";
@@ -445,7 +446,7 @@ export function OutageMap({
       attributionControl={false}
       style={{ position: "absolute", inset: 0 }}
     >
-      {/* Bottom-left, where globals.css lifts it clear of the list bar. */}
+      {/* Bottom-left, where map.css lifts it clear of the list bar. */}
       <AttributionControl compact position="bottom-left" />
       {/* Kept for what it does (the position dot, accuracy ring, tracking), with
           its own button hidden: the shell's locate button calls trigger(). */}

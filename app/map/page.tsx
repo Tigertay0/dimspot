@@ -1,5 +1,7 @@
 import type { Viewport } from "next";
+import { preconnect } from "react-dom";
 import { MapShell } from "@/components/layout/map-shell";
+import { basemapUrl } from "@/components/map/basemap";
 
 /**
  * The map draws edge to edge, so it takes the whole screen (viewport-fit) and
@@ -18,5 +20,9 @@ export const viewport: Viewport = {
 };
 
 export default function MapPage() {
+  // The basemap comes from another host: open that connection with the page.
+  // A style set to a path on this site has no connection to open.
+  const style = basemapUrl("light");
+  if (URL.canParse(style)) preconnect(new URL(style).origin, { crossOrigin: "anonymous" });
   return <MapShell />;
 }
