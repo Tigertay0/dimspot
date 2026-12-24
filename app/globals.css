@@ -41,6 +41,7 @@
   --shadow-float: 0 1px 2px rgb(0 0 0 / 0.08), 0 4px 12px rgb(0 0 0 / 0.1);
   --shadow-marker: 0 1px 2px rgb(0 0 0 / 0.14), 0 3px 8px rgb(0 0 0 / 0.18);
   --marker: #ffffff;
+  --map-land: #f4f4f2; /* DAY_LAND in lib/map/brand-style.ts, shown until the map is drawn */
   --marker-edge: rgb(0 0 0 / 0.14);
   /* Neighbor reports: violet, kept apart from the white of a utility's own
      report and from the blue of the person's position dot. Ink holds 7:1 on
@@ -81,6 +82,7 @@
   --shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 16px rgb(0 0 0 / 0.45);
   --shadow-marker: 0 1px 2px rgb(0 0 0 / 0.6), 0 3px 10px rgb(0 0 0 / 0.6);
   --marker: #303030;
+  --map-land: #121212;
   --marker-edge: #5a5a5a;
   --report: #2b2342;
   --report-edge: #7d63d8;

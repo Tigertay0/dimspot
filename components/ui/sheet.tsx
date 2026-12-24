@@ -115,7 +115,7 @@ const SheetContent = React.forwardRef<
           docked
             ? // Fills the list column. The caller's classes are for the phone
               // sheet (heights, radii), so they are not applied here.
-              "absolute inset-0 z-20 flex flex-col bg-card text-card-foreground data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-left-2 data-[state=open]:duration-200"
+              "absolute inset-0 z-20 flex flex-col bg-card text-card-foreground data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-left-2 data-[state=open]:duration-200 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-left-2 data-[state=closed]:duration-150 motion-reduce:animate-none"
             : cn(sheetVariants({ side }), className),
         )}
         onInteractOutside={docked ? (event) => event.preventDefault() : onInteractOutside}

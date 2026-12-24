@@ -27,12 +27,23 @@ import { useNow } from "@/lib/hooks/use-now";
 import type { Advisory, BoundingBox, Outage, OutageArea } from "@/lib/types";
 import { AreaLayer, ESTIMATE_MIN_PX, areaBounds, zoomToShow } from "./area-layer";
 import { MARKERS_MIN_ZOOM, heatLayer, outagesToGeoJSON } from "./heat-layer";
-import { AdvisoryMarker, ClusterMarker, OutageMarker, shortCount } from "./markers";
+import { AdvisoryMarker, ClusterMarker, OutageMarker, ServiceIcon, shortCount } from "./markers";
 import { useClusters, type ClusterProperties, type PointProperties } from "./use-clusters";
 import { useTintedBasemap } from "./use-tinted-basemap";
+import { outagesNear } from "@/lib/map/near-tap";
+import { usePointed } from "@/lib/store/pointed";
 
 /** Wide enough for the list to sit beside the map (see use-is-desktop.ts). */
 const isWide = () => window.matchMedia("(min-width: 1024px)").matches;
+
+/** Close enough for a warm spot to come apart into its markers. */
+const SPOT_ZOOM = 9;
+
+function boundsOf(places: { latitude: number; longitude: number }[]): [number, number, number, number] {
+  const lngs = places.map((place) => place.longitude);
+  const lats = places.map((place) => place.latitude);
+  return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
+}
 
 /** Reported within this many minutes counts as "fresh" and gets a pulse ring. */
 const FRESH_MINUTES = 15;
@@ -174,6 +185,16 @@ export function OutageMap({
   // stand apart. Before the first viewport sync the map is at DEFAULT_VIEW,
   // which is country zoom, so heat is the right assumption.
   const showMarkers = (viewport?.zoom ?? DEFAULT_VIEW.zoom) >= MARKERS_MIN_ZOOM;
+
+  const [overHeat, setOverHeat] = useState(false);
+  const heatUnder = (map: Pick<MapRef, "project">, point: { x: number; y: number }) =>
+    showMarkers || picking
+      ? []
+      : outagesNear(
+          outages.filter((outage) => outage.scope !== "national"),
+          point,
+          ({ longitude, latitude }) => map.project([longitude, latitude]),
+        );
 
   const heatData = useMemo(() => outagesToGeoJSON(outages), [outages]);
 
@@ -411,7 +432,27 @@ export function OutageMap({
         syncViewport(map);
         onReady?.();
       }}
-      onClick={() => onBackgroundClick?.()}
+      onClick={(event) => {
+        // A warm spot is the only thing to press at country zoom, so a tap on
+        // one goes there.
+        const map = event.target;
+        const spot = heatUnder(map, event.point);
+        if (spot.length > 0) {
+          map.fitBounds(boundsOf(spot), {
+            padding: chromePadding(map),
+            maxZoom: SPOT_ZOOM,
+            duration: 1200,
+          });
+          return;
+        }
+        onBackgroundClick?.();
+      }}
+      onMouseMove={(event) => {
+        if (event.originalEvent.buttons !== 0) return;
+        const over = heatUnder(event.target, event.point).length > 0;
+        if (over !== overHeat) setOverHeat(over);
+      }}
+      cursor={overHeat && !showMarkers && !picking ? "pointer" : undefined}
       onMove={handleMove}
       onMoveStart={(event) => {
         // Only a gesture carries the browser event that caused it.
@@ -591,6 +632,32 @@ export function OutageMap({
             </Marker>
           );
         })}
+
+      {!picking && <PointedMarker selectedId={selectedId} />}
     </Map>
+  );
+}
+
+/** The outage pointed at in the list, over whatever the map shows at this zoom. */
+function PointedMarker({ selectedId }: { selectedId: string | null }) {
+  const outage = usePointed((state) => state.outage);
+  // A network-wide outage has no place, and the selected one is marked already.
+  if (!outage || outage.scope === "national" || outage.id === selectedId) return null;
+  return (
+    <Marker
+      key={outage.id}
+      longitude={outage.longitude}
+      latitude={outage.latitude}
+      style={{ pointerEvents: "none", zIndex: 5 }}
+    >
+      {/* The row it belongs to has just been read out. */}
+      <span aria-hidden className="relative flex animate-marker-in">
+        <span className="absolute inset-0 rounded-full bg-foreground/25 animate-pulse-ring" />
+        <span className="relative flex h-8 min-w-8 items-center justify-center gap-1 rounded-full bg-primary px-2.5 text-[13px] font-semibold text-primary-foreground tabular-nums shadow-[var(--shadow-marker)]">
+          <ServiceIcon type={outage.serviceType} className="size-3.5 stroke-[2.5]" />
+          {outage.origin === "crowdsourced" ? Math.max(1, outage.verificationCount) : markerLabel(outage)}
+        </span>
+      </span>
+    </Marker>
   );
 }

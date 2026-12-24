@@ -64,6 +64,13 @@ Severity tokens (`--severity-*`) stay as they are, plus lightened night variants
 | Expanded Map | https://21st.dev/@dev.shejanmahamud/components/expanded-map | |
 | Wave Lines | https://21st.dev/@balick/components/wave-lines | |
 
+## Homepage (/)
+Light, ink and the amber mark, like the app (`components/minimal`). Lights Out above is `/lights-out`.
+- **Signature:** the night street in `router-band.tsx`, driven by GSAP and ScrollTrigger. The server sends the finished picture; the script is downloaded when the section is near and adds the scroll. Without it, or with reduced motion, the section stays as sent.
+- **Phone:** drawn in code (`phone.tsx`), sized in `em` so it scales with its frame. Change it when the app's screens change.
+- **Reveals:** `use-shown.ts`. Content is visible unless a running script has armed it.
+- **Rules:** transforms and opacity only. GSAP stays out of `/map` and `/lights-out`; `motion` stays out of this page.
+
 ## App (/map)
 The app follows the Airbnb and Uber map screens the user chose as references (brief section 12), not Lights Out. Tokens live in `app/globals.css`.
 - **Theme:** light by default (`dimspot-appearance` "dusk"); dark ("night") is the same system inverted.
@@ -74,6 +81,9 @@ The app follows the Airbnb and Uber map screens the user chose as references (br
 - **Layout:** the header is in the flow, with the map under it. Below 1024px the list is a bottom sheet over the map. From 1024px (`useIsDesktop`) the list is a 400px column beside the map, and Report outage sits in the header.
 - **Header:** solid, with the pill search bar (filters and account buttons inside it) and `TypeTabs`, icon tabs with an underline for the selected one. The tabs are the only service-type filter.
 - **Markers:** pills in `--marker` with a `--marker-edge` border and `--shadow-marker` (white with a hairline on the light map, #303030 with a #5a5a5a edge on the dark one), the service icon in the severity colour and a short figure: customers out, or confirmations. Selected is ink. Unconfirmed has a dashed edge. Below zoom 6 the map is a heat map of where service is out, drawn under the place names; counted discs at that scale were tried and rejected by the user as "big numbers". From zoom 6, markers, with clusters as a small counted disc on the same surface with a 2px severity-mix ring.
+- **Heat map:** fades to clear amber, never through gray. A neighbor report weighs by its confirmations. A tap on a warm spot goes there (`lib/map/near-tap.ts`).
+- **List to map:** the row under the mouse or the keyboard is marked on the map in ink (`lib/store/pointed.ts`). Not on touch.
+- **Offline:** the last list, with its time in the heading and a note over the map, and the map's colors quieted (`data-stale`). Never presented as live.
 - **Logo:** `BrandMark`, a flat D in the text colour whose counter is a spot in the brand amber. Master file `public/brand/dimspot-mark.svg`; `node scripts/gen-brand-icons.mjs` draws every icon from it, ink on a white ground.
 - **Search:** suggestions from the second letter (Photon), arrow keys and Enter, and before typing: "Use my location", Home and recent searches. A street or address result is marked with an ink dot.
 - **Over the map:** one message at a time, top left: the network-alert pill, or the coverage note when a single type is selected. Controls top right. Both hide while search results are open.

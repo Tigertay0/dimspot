@@ -51,3 +51,14 @@
 [data-stale] .maplibregl-canvas-container {
   filter: saturate(0.25);
 }
+
+/* The map fades in over its own land color instead of flashing up. */
+.maplibregl-canvas {
+  animation: map-in 500ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes map-in {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .maplibregl-canvas { animation: none; }
+}

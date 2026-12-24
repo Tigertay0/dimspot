@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import {
   CheckCircle2,
   CloudAlert,
@@ -13,10 +14,14 @@ import { SERVICE_COVERAGE, SERVICE_META, SEVERITY_META, sourceLabel } from "@/li
 import { haversineMeters } from "@/lib/geo";
 import { dayAndTime, locationLabel, outageTitle, pluralize, timeAgo } from "@/lib/format";
 import { nothingSelected, useFilters } from "@/lib/store/filters";
+import { usePointed } from "@/lib/store/pointed";
 import type { Advisory, Outage } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { ServiceBadge, SeverityLabel } from "@/components/map/markers";
 import { cn } from "@/lib/utils";
+
+/** The count fades over when it changes, which is easy to miss otherwise. */
+const HEADLINE_IN = "animate-in duration-200 fade-in-0 motion-reduce:animate-none";
 
 /** Rows drawn at once. A reader works from the top; the rest is a zoom away. */
 const MAX_ROWS = 50;
@@ -155,8 +160,13 @@ export function NearbyPanel({
         </li>
       )}
 
-      {visible.map((outage) => (
-        <li key={outage.id}>
+      {visible.map((outage, index) => (
+        <li
+          key={outage.id}
+          // Only rows that were not there before play this, a few at a time.
+          className="animate-in duration-300 fill-mode-backwards fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none"
+          style={{ animationDelay: `${Math.min(index, 9) * 25}ms` }}
+        >
           <Row
             outage={outage}
             title={outageTitle(outage)}
@@ -190,7 +200,9 @@ export function NearbyPanel({
         <h2 className="flex h-14 shrink-0 items-center gap-2 border-b px-5 text-[15px] font-semibold tracking-[-0.01em]">
           {loading && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
           {failed && !loading && <TriangleAlert className="size-4 text-muted-foreground" />}
-          {headline}
+          <span key={headline} className={HEADLINE_IN}>
+            {headline}
+          </span>
         </h2>
         <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-1">{rows}</ul>
       </div>
@@ -218,7 +230,9 @@ export function NearbyPanel({
         <span className="flex flex-1 items-center gap-2 text-[15px] font-semibold tracking-[-0.01em]">
           {loading && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
           {failed && !loading && <TriangleAlert className="size-4 text-muted-foreground" />}
-          {headline}
+          <span key={headline} className={HEADLINE_IN}>
+            {headline}
+          </span>
         </span>
       </button>
 
@@ -257,11 +271,25 @@ function Row({
   quietFigure?: boolean;
   onSelect: (outage: Outage) => void;
 }) {
+  const point = usePointed((state) => state.point);
+  // The row can go while it is pointed at: the list changes, or a sheet covers it.
+  useEffect(() => () => {
+    if (usePointed.getState().outage?.id === outage.id) point(null);
+  }, [outage.id, point]);
+
   return (
     <button
       type="button"
-      onClick={() => onSelect(outage)}
-      className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+      onClick={() => {
+        point(null);
+        onSelect(outage);
+      }}
+      // A finger has no hover; its touch would leave the marker behind.
+      onPointerEnter={(event) => event.pointerType === "mouse" && point(outage)}
+      onPointerLeave={() => point(null)}
+      onFocus={(event) => event.currentTarget.matches(":focus-visible") && point(outage)}
+      onBlur={() => point(null)}
+      className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-[background-color,transform] duration-150 hover:bg-secondary active:scale-[0.99] active:bg-accent focus-visible:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
     >
       <ServiceBadge type={outage.serviceType} report={outage.origin === "crowdsourced"} />
 
