@@ -81,6 +81,8 @@ const nextConfig: NextConfig = {
       // The descent film is several megabytes and its file names are not
       // content-hashed, so it is cached for a day and refreshed in the
       // background rather than revalidated on every visit or pinned forever.
+      // For `next start` only: on Cloudflare these files are served without
+      // reaching Next.js, and public/_headers sets the same thing.
       {
         source: "/landing/descent/:path*",
         headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],

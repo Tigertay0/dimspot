@@ -1,0 +1,16 @@
+# Headers for files Cloudflare serves straight from the build. Those requests
+# never reach Next.js, so the headers in next.config.ts do not apply to them,
+# and without a rule here they are sent as "max-age=0, must-revalidate".
+
+# File names carry a hash of the contents: a changed file has a new name.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Names without a hash: kept for a day, then refreshed in the background.
+/landing/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+/icons/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/*
+  X-Content-Type-Options: nosniff
